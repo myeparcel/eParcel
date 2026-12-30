@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+<script>
+// ==================== CONFIGURE YOUR APPS SCRIPT WEB APP URL HERE ====================
+window.EPARCEL_API_URL = localStorage.getItem('EPARCEL_API_URL') || 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
+
+window.epConfigureApiUrl = function() {
+  var curr = localStorage.getItem('EPARCEL_API_URL') || '';
+  var u = prompt('Apna Google Apps Script Web App URL paste karein (https://script.google.com/macros/s/.../exec):', curr);
+  if (u && u.indexOf('https://script.google.com/') === 0) {
+    localStorage.setItem('EPARCEL_API_URL', u.trim());
+    window.EPARCEL_API_URL = u.trim();
+    alert('Google Sheet API URL Saved! Ab login karein.');
+  } else if (u !== null) {
+    alert('Sahi Apps Script Web App URL daalein (https://script.google.com/macros/s/.../exec).');
+  }
+};
+
+// Transparent google.script.run shim using CORS-safe text/plain POST fetch()
+window.google = { script: { run: (function() {
+  function makeRunner(okCb, errCb) {
+    var api = {
+      withSuccessHandler: function(fn) { return makeRunner(fn, errCb); },
+      withFailureHandler: function(fn) { return makeRunner(okCb, fn); }
+    };
+    var methods = [
+      'loginUser','getBootstrap','lookupPincode','saveBooking','saveForwarding',
+      'voidBooking','savePayment','saveManualPickup','scanPickupMark',
+      'saveStaffAccount','saveCustomerAccount','updateProfile','saveDomesticRates'
+    ];
+    methods.forEach(function(m) {
+      api[m] = function() {
+        var args = Array.prototype.slice.call(arguments);
+        var url = window.EPARCEL_API_URL || '';
+        if (!url || url.indexOf('PASTE_YOUR_') !== -1) {
+          var e = new Error('Pehle neeche "Sheet API Link" par click karke apna Apps Script Web App URL set karein.');
+          if (errCb) errCb(e); else alert(e.message);
+          return;
+        }
+        fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: m, args: args })
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(data) { if (okCb) okCb(data); })
+        .catch(function(err) { if (errCb) errCb(err); else alert(err.message || 'Network error'); });
+      };
+    });
+    return api;
+  }
+  return makeRunner(null, null);
+})() } };
+</script>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#FFC800">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="eParcel">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/favicon-32x32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>eParcel Operations</title>
+<style>
+:root { --navy:#0B1B35; --navy2:#132B52; --gold:#FFC800; --bg:#F1F5F9; --card:#FFFFFF; --border:#CBD5E1; --text:#0F172A; --muted:#64748B; --green:#16A34A; --red:#DC2626; --warn:#D97706; }
+* { box-sizing:border-box; margin:0; padding:0; font-family:'Segoe UI',system-ui,Arial,sans-serif; }
+body { background:var(--bg); color:var(--text); min-height:100vh; }
+input:not(#loginMpin):not(.no-upper), textarea { text-transform:uppercase; }
+/* LOCK SCREEN */
+#lockScreen { min-height:100vh; background:linear-gradient(135deg,#0B1B35 0%,#163260 100%); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:18px; color:#fff; }
+.lock-clock { font-size:48px; font-weight:800; letter-spacing:2px; color:var(--gold); line-height:1; }
+.lock-date { font-size:13px; color:#CBD5E1; margin-bottom:20px; }
+.lock-card { background:#fff; color:var(--text); width:100%; max-width:390px; border-radius:16px; padding:26px; border-top:5px solid var(--gold); box-shadow:0 24px 55px rgba(0,0,0,0.42); }
+.lock-title { font-size:22px; font-weight:900; color:var(--navy); text-align:center; }
+.lock-title span { color:#D97706; }
+.lock-sub { font-size:12px; color:var(--muted); text-align:center; margin:4px 0 18px; }
+/* APP SHELL */
+#appShell { display:none; min-height:100vh; }
+.layout { display:flex; min-height:100vh; }
+.sidebar { width:235px; background:var(--navy); color:#E2E8F0; display:flex; flex-direction:column; flex-shrink:0; }
+.brand { padding:18px 16px; border-bottom:1px solid rgba(255,255,255,0.12); }
+.brand h1 { font-size:22px; font-weight:900; color:#fff; }
+.brand h1 span { color:var(--gold); }
+.brand small { font-size:11px; color:var(--gold); font-weight:700; }
+.nav { flex:1; padding:10px 8px; display:flex; flex-direction:column; gap:4px; }
+.nav-btn { background:transparent; border:none; color:#CBD5E1; text-align:left; padding:10px 12px; border-radius:8px; font-size:13px; font-weight:700; cursor:pointer; display:flex; justify-content:space-between; align-items:center; transition:0.15s; }
+.nav-btn:hover { background:rgba(255,255,255,0.08); color:#fff; }
+.nav-btn.active { background:var(--gold); color:var(--navy); }
+.nav-badge { background:var(--red); color:#fff; border-radius:99px; font-size:10px; padding:2px 7px; font-weight:800; }
+.side-foot { padding:12px; border-top:1px solid rgba(255,255,255,0.12); font-size:12px; }
+.main { flex:1; min-width:0; display:flex; flex-direction:column; }
+.topbar { background:#fff; border-bottom:1px solid var(--border); padding:10px 16px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+.content { padding:16px; max-width:1400px; width:100%; margin:0 auto; }
+.sec { display:none; animation:fadeIn 0.18s ease-out; }
+.sec.active { display:block; }
+@keyframes fadeIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+.card { background:#fff; border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:14px; }
+.card-title { font-size:14.5px; font-weight:800; color:var(--navy); margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+.kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:14px; }
+.kpi { background:#fff; border:1px solid var(--border); border-left:5px solid var(--navy); border-radius:10px; padding:14px; }
+.kpi.gold { border-left-color:var(--gold); } .kpi.green { border-left-color:var(--green); } .kpi.red { border-left-color:var(--red); }
+.kpi-lbl { font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase; }
+.kpi-val { font-size:24px; font-weight:900; color:var(--navy); margin-top:4px; }
+.form-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+.col-2 { grid-column:span 2; } .col-3 { grid-column:span 3; } .col-4 { grid-column:span 4; }
+.field label { display:block; font-size:11px; font-weight:700; color:var(--navy); margin-bottom:3px; text-transform:uppercase; }
+.field input, .field select, .field textarea { width:100%; padding:8px 10px; border:1.5px solid var(--border); border-radius:7px; font-size:13px; background:#fff; }
+.field input:focus, .field select:focus { outline:none; border-color:var(--navy); box-shadow:0 0 0 2px rgba(255,200,0,0.45); }
+.field input[readonly], .field input:disabled { background:#E2E8F0; color:#475569; cursor:not-allowed; }
+.field-err { color:var(--red); font-size:10.5px; font-weight:700; min-height:13px; }
+.phone-wrap { display:flex; gap:5px; }
+.phone-wrap select { width:105px; flex:0 0 105px; padding:8px 3px; font-size:12px; font-weight:700; }
+.btn { border:none; border-radius:7px; padding:8px 12px; font-size:12.5px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:5px; }
+.btn-primary { background:var(--gold); color:var(--navy); }
+.btn-navy { background:var(--navy); color:#fff; }
+.btn-outline { background:#fff; border:1.5px solid var(--border); color:var(--navy); }
+.btn-green { background:var(--green); color:#fff; }
+.btn-red { background:var(--red); color:#fff; }
+.btn-sm { padding:5px 8px; font-size:11px; }
+.table-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+table { width:100%; border-collapse:collapse; font-size:12px; }
+th { background:var(--navy); color:#fff; padding:8px 7px; text-align:left; white-space:nowrap; font-size:11px; }
+td { padding:7px; border-bottom:1px solid #E2E8F0; vertical-align:middle; }
+.pill { padding:2px 8px; border-radius:99px; font-size:10px; font-weight:800; display:inline-block; }
+.pill-booked { background:#FEF3C7; color:#92400E; }
+.pill-conn { background:#DCFCE7; color:#166534; }
+.pill-void { background:#FEE2E2; color:#991B1B; }
+.pill-pay { background:#DBEAFE; color:#1E40AF; }
+.rate-chip { display:inline-block; background:#FFFBEB; border:1.5px solid var(--gold); color:var(--navy); padding:5px 10px; border-radius:7px; font-size:11.5px; font-weight:800; cursor:pointer; margin:4px 4px 0 0; }
+.toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--navy); color:#fff; padding:10px 18px; border-radius:9px; border-left:5px solid var(--gold); font-size:13px; font-weight:700; display:none; z-index:9999; }
+/* PRINT */
+#printArea { display:none; }
+.a4-lbl-grid { display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:132mm; gap:6mm; align-content:start; page-break-after:always; }
+.a4-lbl-grid:last-child { page-break-after:auto; }
+.a4-lbl-card { border:2px solid #0B1B35; border-radius:6px; padding:10px; display:flex; flex-direction:column; justify-content:space-between; background:#fff; page-break-inside:avoid; }
+@media print {
+  @page { size:A4 portrait; margin:6mm; }
+  body > *:not(#printArea) { display:none !important; }
+  #printArea { display:block !important; width:100%; }
+}
+@media (max-width:900px) {
+  .layout { flex-direction:column; }
+  .sidebar { width:100%; }
+  .nav { flex-direction:row; overflow-x:auto; }
+  .form-grid { grid-template-columns:1fr 1fr; }
+  .col-3,.col-4 { grid-column:span 2; }
+}
+</style>
+</head>
+<body>
+
+<!-- ==================== LOCK SCREEN (DIRECT LOGIN, NO PUBLIC WEBSITE) ==================== -->
+<div id="lockScreen">
+  <div id="lockClock" class="lock-clock">--:--</div>
+  <div id="lockDate" class="lock-date">LOADING...</div>
+  <div class="lock-card">
+    <div class="lock-title">e<span>Parcel</span> Login</div>
+    <div class="lock-sub" id="lockSub">MOBILE NUMBER &amp; MPIN (ADMIN / STAFF / CUSTOMER)</div>
+    <form onsubmit="return false;">
+      <div class="field" style="margin-bottom:10px;">
+        <label>Mobile Number *</label>
+        <div class="phone-wrap">
+          <select id="loginDial" class="no-upper"></select>
+          <input id="loginMobile" type="tel" inputmode="numeric" placeholder="e.g. 8128558182" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('loginMpin').focus();}">
+        </div>
+        <div class="field-err" id="err_loginMobile"></div>
+      </div>
+      <div class="field" style="margin-bottom:14px;">
+        <label>MPIN *</label>
+        <input id="loginMpin" type="password" inputmode="numeric" placeholder="Enter MPIN" onkeydown="if(event.key==='Enter'){event.preventDefault();doLogin();}">
+        <div class="field-err" id="err_loginMpin"></div>
+      </div>
+      <button type="button" id="btnLogin" class="btn btn-primary" style="width:100%;justify-content:center;padding:11px;font-size:14px;" onclick="doLogin()">UNLOCK &amp; LOGIN</button>
+      <div id="loginErr" style="color:var(--red);font-size:12px;font-weight:700;text-align:center;margin-top:8px;"></div>
+    </form>
+    <div style="text-align:center;margin-top:10px;"><button type="button" onclick="epConfigureApiUrl()" style="background:none;border:none;color:#64748B;font-size:11px;font-weight:700;cursor:pointer;text-decoration:underline;">Sheet API Link Setup</button></div>
+  </div>
+</div>
+
+<!-- ==================== APP SHELL (ADMIN / STAFF / CUSTOMER) ==================== -->
+<div id="appShell">
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <h1>e<span>Parcel</span></h1>
+        <small id="roleBadge">OPERATIONS</small>
+      </div>
+      <nav class="nav" id="sideNav">
+        <button class="nav-btn active" data-tab="home" onclick="showTab('home')">HOME</button>
+        <button class="nav-btn" data-tab="booking" onclick="showTab('booking')">BOOKING</button>
+        <button class="nav-btn" data-tab="list" onclick="showTab('list')">BOOKING LIST</button>
+        <button class="nav-btn" data-tab="forwarding" id="navFwd" onclick="showTab('forwarding')">FORWARDING <span id="badgeFwd" class="nav-badge" style="display:none;">0</span></button>
+        <button class="nav-btn" data-tab="pickup" id="navPk" onclick="showTab('pickup')">PICKUPS &amp; SCAN <span id="badgePk" class="nav-badge" style="display:none;background:#D97706;">0</span></button>
+        <button class="nav-btn" data-tab="passbook" id="navPb" onclick="showTab('passbook')">PASSBOOK</button>
+        <button class="nav-btn" data-tab="manage" id="navAdm" onclick="showTab('manage')">STAFF &amp; CUSTOMERS</button>
+        <button class="nav-btn" data-tab="profile" onclick="showTab('profile')">PROFILE</button>
+      </nav>
+      <div class="side-foot">
+        <div id="userNameLbl" style="color:#fff;font-weight:800;margin-bottom:6px;"></div>
+        <button class="btn btn-outline btn-sm" style="width:100%;justify-content:center;" onclick="lockNow(true)">LOCK (CTRL+L)</button>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div style="font-weight:900;color:var(--navy);font-size:14px;" id="topTitle">HOME</div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button id="btnInstallPwa" class="btn btn-primary btn-sm" style="display:none;" onclick="installPwa()">INSTALL APP</button>
+          <button class="btn btn-outline btn-sm" onclick="loadData()">REFRESH</button>
+          <button class="btn btn-navy btn-sm" onclick="lockNow(true)">LOCK</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <!-- HOME -->
+        <section id="tab-home" class="sec active">
+          <div class="kpi-grid" id="homeKpis"></div>
+          <div class="card">
+            <div class="card-title"><span>RECENT SHIPMENTS</span><button class="btn btn-primary btn-sm" onclick="showTab('booking')">+ NEW BOOKING</button></div>
+            <div class="table-wrap"><table><thead><tr><th>ORDER ID</th><th>DATE</th><th>SHIPPER</th><th>CONSIGNEE</th><th>DEST</th><th>WT</th><th>AWB</th><th>STATUS</th><th>AMOUNT</th></tr></thead><tbody id="homeRecentBody"></tbody></table></div>
+          </div>
+        </section>
+
+        <!-- BOOKING (ENTER-TO-ENTER) -->
+        <section id="tab-booking" class="sec">
+          <div class="card">
+            <div class="card-title"><span id="bkFormTitle">NEW BOOKING (ENTER-TO-ENTER)</span><span id="zonePill" class="pill pill-booked" style="display:none;"></span></div>
+            <form id="bkForm" onsubmit="return false;">
+              <input type="hidden" id="bkEditRow">
+              <input type="hidden" id="bkEditOid">
+              <div class="form-grid">
+                <div class="field"><label>DATE (DD/MM/YYYY) *</label><input id="bkDate" data-next="bkShipper"></div>
+                <div class="field" id="bkShipperWrap"><label>SHIPPER (NAME | MOBILE) *</label><input id="bkShipper" list="shipperList" placeholder="TYPE NAME OR MOBILE" data-next="bkConsignee"></div>
+                <div class="field"><label>CONSIGNEE NAME *</label><input id="bkConsignee" list="consigneeList" placeholder="TYPE NAME" onchange="fillConsignee(this.value)" data-next="bkConsMob"></div>
+                <div class="field"><label>CONSIGNEE MOBILE</label><div class="phone-wrap"><select id="bkDial" class="no-upper"></select><input id="bkConsMob" type="tel" data-next="bkPin"></div></div>
+                <div class="field"><label>PINCODE (AUTO CITY/ZONE)</label><input id="bkPin" onblur="fetchPin()" data-next="bkCity"></div>
+                <div class="field"><label>CITY</label><input id="bkCity" data-next="bkState"></div>
+                <div class="field"><label>STATE</label><input id="bkState" onchange="calcDomRates()" data-next="bkCountry"></div>
+                <div class="field"><label>COUNTRY <span id="bkFlag">🇮🇳</span></label><input id="bkCountry" list="countryList" value="INDIA (IN)" onchange="onCountryChg()" data-next="bkWeight"></div>
+                <div class="field"><label>CHARGEABLE WT (0.5 KG ROUND-OFF) *</label><input id="bkWeight" type="number" step="0.5" min="0.5" oninput="calcDomRates()" data-next="bkAmount"></div>
+                <div class="field"><label>AMOUNT (₹) *</label><input id="bkAmount" type="number" step="1" data-next="bkService"></div>
+                <div class="field"><label>SERVICE</label><input id="bkService" placeholder="NORMAL / FEDEX / SELF" data-next="bkRemark"></div>
+                <div class="field"><label>REMARK</label><input id="bkRemark" placeholder="PRESS ENTER TO SAVE" data-next="SUBMIT"></div>
+
+                <div class="field col-4" style="background:#F8FAFC;border:1px solid var(--border);border-radius:8px;padding:10px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                    <b id="volTitle" style="font-size:12px;">BOX-WISE VOLUMETRIC (DOMESTIC /4500 | INTL /5000)</b>
+                    <div style="display:flex;gap:8px;align-items:center;">
+                      <label style="margin:0;">BOXES:</label>
+                      <input id="bkBoxCount" type="number" min="0" max="20" value="0" style="width:65px;padding:4px;" oninput="renderBoxes()">
+                      <span id="volSummary" style="font-size:11.5px;font-weight:800;color:var(--navy);"></span>
+                    </div>
+                  </div>
+                  <div id="boxesWrap" style="margin-top:6px;"></div>
+                </div>
+
+                <div class="field col-4" id="domRateBox" style="display:none;background:#FFFBEB;border:1px solid var(--gold);border-radius:8px;padding:10px;">
+                  <b style="font-size:12px;">DOMESTIC AUTO-RATE (CLICK TIER):</b>
+                  <div id="domChips"></div>
+                </div>
+
+                <div class="field col-4" style="display:flex;gap:8px;">
+                  <button type="button" id="btnSaveBk" class="btn btn-primary" style="flex:1;justify-content:center;padding:11px;" onclick="submitBooking()">SAVE BOOKING (ENTER)</button>
+                  <button type="button" class="btn btn-outline" onclick="clearBooking()">CLEAR</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- BOOKING LIST -->
+        <section id="tab-list" class="sec">
+          <div class="card">
+            <div class="card-title">
+              <span>BOOKING LIST <small id="listCount"></small></span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input id="listSearch" placeholder="SEARCH ID, SHIPPER, CONSIGNEE, AWB..." style="padding:6px 10px;border:1.5px solid var(--border);border-radius:6px;width:240px;" oninput="renderList()">
+                <button class="btn btn-primary btn-sm" onclick="printBulkLabels4Up()">BULK LABELS (4/A4)</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th><input type="checkbox" onchange="document.querySelectorAll('.bk-chk').forEach(function(c){c.checked=this.checked;},this)"></th><th>ORDER ID</th><th>DATE</th><th>SHIPPER</th><th>CONSIGNEE</th><th>DEST</th><th>WT</th><th>PARTNER / AWB</th><th>STATUS</th><th>AMOUNT</th><th>ACTIONS</th></tr></thead>
+                <tbody id="listBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- FAST FORWARDING QUEUE -->
+        <section id="tab-forwarding" class="sec">
+          <div class="card">
+            <div class="card-title"><span>FAST FORWARDING (PENDING AWB &amp; PARTNER)</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ORDER ID</th><th>DATE</th><th>SHIPPER</th><th>CONSIGNEE</th><th>DEST</th><th>WT</th><th>PARTNER</th><th>AWB / TRACKING NO</th><th>SAVE</th></tr></thead>
+                <tbody id="fwdBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- PICKUPS & SCAN (ADMIN MANUAL ADD + STAFF PICKUP LIST & SCAN) -->
+        <section id="tab-pickup" class="sec">
+          <div class="card" style="background:#FFFBEB;border:2px solid var(--gold);">
+            <div class="card-title"><span>QUICK PICKUP SCAN (ORDER ID / PICKUP ID)</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="pkScan" placeholder="SCAN BARCODE OR TYPE ORDER ID / PK-XXXX" style="flex:1;min-width:220px;padding:10px;border:2px solid var(--navy);border-radius:8px;font-weight:800;" onkeydown="if(event.key==='Enter'){event.preventDefault();doScanPickup();}">
+              <button class="btn btn-navy" onclick="doScanPickup()">MARK PICKED UP</button>
+            </div>
+          </div>
+          <div class="card" id="pkAddCard">
+            <div class="card-title"><span>ADD MANUAL PICKUP (ADMIN)</span></div>
+            <div class="form-grid">
+              <div class="field"><label>DATE</label><input id="pkDate"></div>
+              <div class="field"><label>SHIPPER *</label><input id="pkShipper" list="shipperList"></div>
+              <div class="field"><label>CONTACT</label><input id="pkContact" type="tel"></div>
+              <div class="field"><label>WEIGHT (KG)</label><input id="pkWt" type="number" step="0.5"></div>
+              <div class="field col-2"><label>ADDRESS</label><input id="pkAddr"></div>
+              <div class="field"><label>ORDER ID (OPT)</label><input id="pkOid"></div>
+              <div class="field" style="display:flex;align-items:flex-end;"><button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="addPickup()">+ SAVE PICKUP</button></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span>PICKUP LIST</span></div>
+            <div class="table-wrap"><table><thead><tr><th>PICKUP ID</th><th>ORDER #</th><th>DATE</th><th>SHIPPER</th><th>CONTACT</th><th>ADDRESS</th><th>WT</th><th>STATUS</th></tr></thead><tbody id="pkBody"></tbody></table></div>
+          </div>
+        </section>
+
+        <!-- PASSBOOK (PAYMENTS + LEDGER IN SAME BOOKING TAB) -->
+        <section id="tab-passbook" class="sec">
+          <div class="card" id="pbEntryCard">
+            <div class="card-title"><span>PAYMENT ENTRY (SAVES IN BOOKING TAB)</span></div>
+            <div class="form-grid">
+              <div class="field"><label>DATE</label><input id="pmDate"></div>
+              <div class="field"><label>SHIPPER *</label><input id="pmShipper" list="shipperList"></div>
+              <div class="field"><label>AMOUNT (₹) *</label><input id="pmAmt" type="number" min="1"></div>
+              <div class="field"><label>MODE</label><select id="pmMode"><option>TRANSFER / UPI</option><option>CASH</option><option>CHEQUE</option></select></div>
+              <div class="field col-3"><label>REMARK</label><input id="pmRemark"></div>
+              <div class="field" style="display:flex;align-items:flex-end;"><button class="btn btn-primary" style="width:100%;justify-content:center;" onclick="savePay()">SAVE PAYMENT</button></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">
+              <span>PASSBOOK / LEDGER</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <input id="pbFilterShipper" list="shipperList" placeholder="FILTER SHIPPER" style="padding:5px 8px;border:1.5px solid var(--border);border-radius:6px;" onchange="renderPassbook()">
+                <button class="btn btn-outline btn-sm" onclick="renderPassbook()">SHOW</button>
+              </div>
+            </div>
+            <div id="pbSummary" style="margin-bottom:8px;font-weight:800;font-size:13px;"></div>
+            <div class="table-wrap"><table><thead><tr><th>ID</th><th>DATE</th><th>TYPE</th><th>SHIPPER</th><th>DETAILS</th><th>AMOUNT</th></tr></thead><tbody id="pbBody"></tbody></table></div>
+          </div>
+        </section>
+
+        <!-- STAFF & CUSTOMERS (ADMIN ONLY) -->
+        <section id="tab-manage" class="sec">
+          <div class="card">
+            <div class="card-title"><span>ADD STAFF (PERMISSION BASED — NO COMMISSIONS)</span></div>
+            <div class="form-grid">
+              <div class="field"><label>NAME *</label><input id="stName"></div>
+              <div class="field"><label>MOBILE *</label><input id="stMob" type="tel"></div>
+              <div class="field"><label>MPIN *</label><input id="stMpin" class="no-upper"></div>
+              <div class="field" style="display:flex;align-items:flex-end;"><button class="btn btn-primary" style="width:100%;" onclick="addStaff()">+ SAVE STAFF</button></div>
+              <div class="field col-4" style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;font-weight:700;">
+                <label><input type="checkbox" id="permBk" checked> BOOKING</label>
+                <label><input type="checkbox" id="permFwd" checked> FORWARDING</label>
+                <label><input type="checkbox" id="permPk" checked> PICKUP &amp; SCAN</label>
+                <label><input type="checkbox" id="permPb"> PASSBOOK</label>
+              </div>
+            </div>
+            <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>ID</th><th>NAME</th><th>MOBILE</th><th>MPIN</th><th>PERMISSIONS</th></tr></thead><tbody id="stListBody"></tbody></table></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span>ADD CUSTOMER LOGIN (WITH MPIN)</span></div>
+            <div class="form-grid">
+              <div class="field"><label>SHIPPER NAME *</label><input id="cuName" list="shipperList"></div>
+              <div class="field"><label>MOBILE *</label><input id="cuMob" type="tel"></div>
+              <div class="field"><label>MPIN *</label><div style="display:flex;gap:4px;"><input id="cuMpin" class="no-upper" style="flex:1;"><button type="button" class="btn btn-outline btn-sm" onclick="genMpin('cuMpin')">GEN</button></div></div>
+              <div class="field" style="display:flex;align-items:flex-end;"><button class="btn btn-primary" style="width:100%;" onclick="addCustomer()">+ SAVE CUSTOMER</button></div>
+            </div>
+            <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>ID</th><th>SHIPPER</th><th>MOBILE</th><th>MPIN</th><th>PINCODE</th></tr></thead><tbody id="cuListBody"></tbody></table></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span>DOMESTIC RATES</span><button class="btn btn-navy btn-sm" onclick="saveRates()">SAVE RATES</button></div>
+            <div class="table-wrap"><table><thead><tr><th>ZONE</th><th>LABEL</th><th>0.5 KG</th><th>ADDL KG</th></tr></thead><tbody id="ratesBody"></tbody></table></div>
+          </div>
+        </section>
+
+        <!-- PROFILE (MOBILE NUMBER DISABLED IN ALL 3 MODULES!) -->
+        <section id="tab-profile" class="sec">
+          <div class="card" style="max-width:480px;">
+            <div class="card-title"><span>MY PROFILE</span></div>
+            <div class="form-grid" style="grid-template-columns:1fr;">
+              <div class="field"><label>NAME</label><input id="pfName"></div>
+              <div class="field"><label>MOBILE NUMBER (LOCKED / CANNOT EDIT)</label><input id="pfMob" disabled></div>
+              <div class="field" id="pfAddrWrap"><label>ADDRESS</label><input id="pfAddr"></div>
+              <div class="field" id="pfPinWrap"><label>PINCODE</label><input id="pfPin"></div>
+              <div class="field"><label>NEW MPIN (OPTIONAL)</label><input id="pfMpin" type="password" class="no-upper" placeholder="LEAVE BLANK TO KEEP CURRENT"></div>
+              <button class="btn btn-primary" style="justify-content:center;padding:11px;" onclick="saveProfile()">UPDATE PROFILE</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<datalist id="shipperList"></datalist>
+<datalist id="consigneeList"></datalist>
+<datalist id="countryList"></datalist>
+<datalist id="partnerList"></datalist>
+<div id="printArea"></div>
+<div id="toast" class="toast"></div>
+
+<script>
+var DIALS = [
+  ['🇮🇳','+91','INDIA'],['🇺🇸','+1','USA'],['🇬🇧','+44','UK'],['🇨🇦','+1','CANADA'],
+  ['🇦🇺','+61','AUSTRALIA'],['🇦🇪','+971','UAE'],['🇸🇬','+65','SINGAPORE'],['🇳🇿','+64','NEW ZEALAND'],
+  ['🇩🇪','+49','GERMANY'],['🇫🇷','+33','FRANCE'],['🇸🇦','+966','SAUDI'],['🇶🇦','+974','QATAR']
+];
+var S = { user:null, data:{ bookings:[], shippers:[], consignees:[], partners:[], countries:[], pickups:[], domRates:[], users:[], customers:[] }, boxes:[], idleTimer:null, deferredPrompt:null };
+
+function esc(v){ return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function toast(m,err){ var t=document.getElementById('toast'); t.textContent=m; t.style.borderLeftColor=err?'#DC2626':'#FFC800'; t.style.display='block'; clearTimeout(window._tt); window._tt=setTimeout(function(){t.style.display='none';},3000); }
+function isIndia(c){ var u=String(c||'').toUpperCase(); return !u || u.indexOf('INDIA')!==-1; }
+function getFlag(c){ var u=String(c||'').toUpperCase(); for(var i=0;i<DIALS.length;i++) if(u.indexOf(DIALS[i][2])!==-1) return DIALS[i][0]; return '🌐'; }
+function cleanShipper(v){ return String(v||'').split('|')[0].trim().toUpperCase(); }
+function roundHalf(w){ var n=parseFloat(w)||0; return n<=0?0:Math.ceil(n*2)/2; }
+function waIcon(){ return '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:middle;"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38c1.45.79 3.08 1.21 4.79 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.79 14.23c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.83-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.93-4.37-.14-.19-1.17-1.56-1.17-2.98 0-1.42.74-2.12 1-2.41.26-.29.57-.36.76-.36.19 0 .38 0 .55.01.18.01.42-.07.66.5.24.58.82 2 .89 2.15.07.15.12.32.02.51-.1.19-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.58.17.29.74 1.22 1.59 1.98 1.09.97 2.01 1.27 2.3 1.42.29.14.45.12.62-.07.17-.19.72-.84.91-1.13.19-.29.38-.24.64-.14.26.1 1.66.78 1.95.92.29.14.48.22.55.34.07.12.07.7-.17 1.38z"/></svg>'; }
+
+// INIT DIALS & CLOCK
+(function(){
+  var opts = DIALS.map(function(d){ return '<option value="'+d[1]+'">'+d[0]+' '+d[1]+'</option>'; }).join('');
+  document.getElementById('loginDial').innerHTML = opts;
+  document.getElementById('bkDial').innerHTML = opts;
+  function tick(){
+    var n=new Date();
+    document.getElementById('lockClock').textContent = ('0'+n.getHours()).slice(-2)+':'+('0'+n.getMinutes()).slice(-2);
+    document.getElementById('lockDate').textContent = n.toDateString().toUpperCase();
+  }
+  tick(); setInterval(tick, 15000);
+})();
+
+// PWA INSTALL PROMPT
+if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(function(){}); } catch(e){} }
+window.addEventListener('beforeinstallprompt', function(e) {
+  e.preventDefault(); S.deferredPrompt = e;
+  var b = document.getElementById('btnInstallPwa'); if (b) b.style.display = 'inline-flex';
+});
+function installPwa() {
+  if (!S.deferredPrompt) return;
+  S.deferredPrompt.prompt();
+  S.deferredPrompt.userChoice.then(function(){ S.deferredPrompt = null; document.getElementById('btnInstallPwa').style.display='none'; });
+}
+
+// IDLE & SCREEN-LOCK AUTO-LOCK (keeps Mobile Number filled!)
+function resetIdle() {
+  clearTimeout(S.idleTimer);
+  if (!S.user) return;
+  S.idleTimer = setTimeout(function(){ lockNow(false); }, 5 * 60 * 1000);
+}
+['mousemove','keydown','click','touchstart'].forEach(function(ev){ document.addEventListener(ev, resetIdle, {passive:true}); });
+document.addEventListener('visibilitychange', function(){ if (document.hidden && S.user) lockNow(false); });
+document.addEventListener('keydown', function(e){ if (e.ctrlKey && e.key.toLowerCase()==='l') { e.preventDefault(); lockNow(true); } });
+
+function lockNow(manual) {
+  var savedMob = S.user ? S.user.mobile : document.getElementById('loginMobile').value;
+  S.user = null; clearTimeout(S.idleTimer);
+  document.getElementById('appShell').style.display = 'none';
+  document.getElementById('lockScreen').style.display = 'flex';
+  document.getElementById('loginMobile').value = savedMob || '';
+  document.getElementById('loginMpin').value = '';
+  document.getElementById('lockSub').textContent = savedMob ? ('LOCKED — ENTER MPIN FOR ' + savedMob) : 'MOBILE NUMBER & MPIN';
+  setTimeout(function(){ document.getElementById(savedMob ? 'loginMpin' : 'loginMobile').focus(); }, 60);
+}
+
+// LOGIN
+function doLogin() {
+  var mob = document.getElementById('loginMobile').value.trim();
+  var pin = document.getElementById('loginMpin').value.trim();
+  document.getElementById('loginErr').textContent = '';
+  if (!mob) { document.getElementById('err_loginMobile').textContent='MOBILE NUMBER DAALEIN'; return; }
+  if (!pin) { document.getElementById('err_loginMpin').textContent='MPIN DAALEIN'; return; }
+  document.getElementById('btnLogin').disabled = true;
+  google.script.run.withSuccessHandler(function(r){
+    document.getElementById('btnLogin').disabled = false;
+    if (!r || !r.ok) { document.getElementById('loginErr').textContent = (r && r.error) || 'LOGIN FAILED'; return; }
+    S.user = r.user;
+    document.getElementById('lockScreen').style.display = 'none';
+    document.getElementById('appShell').style.display = 'block';
+    document.getElementById('userNameLbl').textContent = S.user.name;
+    document.getElementById('roleBadge').textContent = S.user.role;
+    applyPerms();
+    loadData();
+    resetIdle();
+  }).withFailureHandler(function(e){
+    document.getElementById('btnLogin').disabled = false;
+    document.getElementById('loginErr').textContent = e.message || 'ERROR';
+  }).loginUser(mob, pin);
+}
+
+function applyPerms() {
+  var r = S.user.role;
+  var p = S.user.perms || {};
+  var isAdm = r === 'ADMIN';
+  var isCust = r === 'CUSTOMER';
+  document.getElementById('navFwd').style.display = (isAdm || (!isCust && p.forwarding)) ? 'flex' : 'none';
+  document.getElementById('navPk').style.display = (isAdm || (!isCust && p.pickup)) ? 'flex' : 'none';
+  document.getElementById('navPb').style.display = (isAdm || isCust || p.passbook) ? 'flex' : 'none';
+  document.getElementById('navAdm').style.display = isAdm ? 'flex' : 'none';
+  document.getElementById('bkShipperWrap').style.display = isCust ? 'none' : 'block';
+  document.getElementById('pkAddCard').style.display = isAdm ? 'block' : 'none';
+  document.getElementById('pbEntryCard').style.display = (isAdm || (!isCust && p.passbook)) ? 'block' : 'none';
+  document.getElementById('pfName').value = S.user.name || '';
+  document.getElementById('pfMob').value = S.user.mobile || '';
+  document.getElementById('pfAddr').value = S.user.address || '';
+  document.getElementById('pfPin').value = S.user.pincode || '';
+  document.getElementById('pfAddrWrap').style.display = isCust ? 'block' : 'none';
+  document.getElementById('pfPinWrap').style.display = isCust ? 'block' : 'none';
+}
+
+function showTab(t) {
+  document.querySelectorAll('.nav-btn').forEach(function(b){ b.classList.toggle('active', b.dataset.tab===t); });
+  document.querySelectorAll('.sec').forEach(function(s){ s.classList.toggle('active', s.id==='tab-'+t); });
+  document.getElementById('topTitle').textContent = t.toUpperCase();
+  if (t==='list') renderList();
+  if (t==='forwarding') renderForwarding();
+  if (t==='pickup') renderPickups();
+  if (t==='passbook') renderPassbook();
+}
+
+// ENTER-TO-ENTER NAVIGATION
+document.querySelectorAll('#bkForm [data-next]').forEach(function(el){
+  el.addEventListener('keydown', function(e){
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      var nx = el.dataset.next;
+      if (nx === 'SUBMIT') submitBooking();
+      else { var target = document.getElementById(nx); if (target) target.focus(); }
+    }
+  });
+});
+
+// LOAD DATA
+function loadData() {
+  if (!S.user) return;
+  google.script.run.withSuccessHandler(function(r){
+    if (!r || !r.ok) return toast('DATA LOAD ERROR', true);
+    S.data = r;
+    document.getElementById('bkDate').value = document.getElementById('bkDate').value || r.today;
+    document.getElementById('pkDate').value = r.today;
+    document.getElementById('pmDate').value = r.today;
+    document.getElementById('shipperList').innerHTML = r.shippers.map(function(s){ return '<option value="'+esc(s.name + (s.mobile ? ' | '+s.mobile : ''))+'">'; }).join('');
+    document.getElementById('consigneeList').innerHTML = r.consignees.map(function(c){ return '<option value="'+esc(c.name)+'">'; }).join('');
+    document.getElementById('countryList').innerHTML = r.countries.map(function(c){ return '<option value="'+esc(c)+'">'; }).join('');
+    document.getElementById('partnerList').innerHTML = r.partners.map(function(p){ return '<option value="'+esc(p.name)+'">'; }).join('');
+    renderHome(); renderList(); renderForwarding(); renderPickups(); renderPassbook(); renderManage();
+  }).getBootstrap(S.user);
+}
+
+function renderHome() {
+  var bks = S.data.bookings.filter(function(b){ return b.type==='BOOKING' && b.status!=='VOID'; });
+  var pendFwd = bks.filter(function(b){ return !b.awb; }).length;
+  var pendPk = S.data.pickups.filter(function(p){ return p.status==='PENDING'; }).length;
+  var totAmt = bks.reduce(function(s,b){ return s + b.amount; }, 0);
+  document.getElementById('badgeFwd').style.display = pendFwd ? 'inline-block' : 'none';
+  document.getElementById('badgeFwd').textContent = pendFwd;
+  document.getElementById('badgePk').style.display = pendPk ? 'inline-block' : 'none';
+  document.getElementById('badgePk').textContent = pendPk;
+  document.getElementById('homeKpis').innerHTML =
+    '<div class="kpi gold"><div class="kpi-lbl">TOTAL BOOKED</div><div class="kpi-val">'+bks.length+'</div></div>' +
+    '<div class="kpi"><div class="kpi-lbl">TOTAL BILLED</div><div class="kpi-val">₹'+totAmt.toLocaleString('en-IN')+'</div></div>' +
+    '<div class="kpi red"><div class="kpi-lbl">PENDING AWB</div><div class="kpi-val">'+pendFwd+'</div></div>' +
+    (S.user.role!=='CUSTOMER' ? '<div class="kpi green"><div class="kpi-lbl">PENDING PICKUPS</div><div class="kpi-val">'+pendPk+'</div></div>' : '');
+  document.getElementById('homeRecentBody').innerHTML = bks.slice(0,12).map(function(b){
+    return '<tr><td><b>#'+esc(b.orderId)+'</b></td><td>'+esc(b.date)+'</td><td>'+esc(b.shipper)+'</td><td>'+esc(b.consignee)+'</td><td>'+getFlag(b.country)+' '+esc(b.city||b.country)+'</td><td>'+b.weight+' KG</td><td>'+esc(b.awb||'-')+'</td><td><span class="pill '+(b.status==='CONNECTED'?'pill-conn':'pill-booked')+'">'+b.status+'</span></td><td><b>₹'+b.amount+'</b></td></tr>';
+  }).join('');
+}
+
+// PINCODE, COUNTRY FLAG & VOLUMETRIC
+function onCountryChg() {
+  var c = document.getElementById('bkCountry').value;
+  document.getElementById('bkFlag').textContent = getFlag(c);
+  calcDomRates();
+  if (Number(document.getElementById('bkBoxCount').value)>0) calcBoxes();
+}
+function fetchPin() {
+  var pin = document.getElementById('bkPin').value.trim();
+  if (pin.length < 4) return;
+  google.script.run.withSuccessHandler(function(r){
+    if (r && r.ok) {
+      document.getElementById('bkCity').value = r.city;
+      document.getElementById('bkState').value = r.state;
+      document.getElementById('bkCountry').value = r.country;
+      onCountryChg();
+    }
+  }).lookupPincode(pin);
+}
+function fillConsignee(val) {
+  var u = String(val||'').toUpperCase().trim();
+  var c = S.data.consignees.find(function(x){ return x.name===u; });
+  if (!c) return;
+  document.getElementById('bkConsMob').value = c.contact||'';
+  document.getElementById('bkPin').value = c.pincode||'';
+  document.getElementById('bkCity').value = c.city||'';
+  document.getElementById('bkState').value = c.state||'';
+  document.getElementById('bkCountry').value = c.country||'INDIA (IN)';
+  onCountryChg();
+}
+function renderBoxes() {
+  var n = Math.min(20, Math.max(0, parseInt(document.getElementById('bkBoxCount').value,10)||0));
+  var h = '';
+  for (var i=1;i<=n;i++) {
+    h += '<div style="display:grid;grid-template-columns:40px 1fr 1fr 1fr 1fr 70px;gap:5px;margin-top:4px;font-size:11px;align-items:center;">' +
+      '<b>B'+i+'</b><input placeholder="L" id="bL_'+i+'" type="number" oninput="calcBoxes()"><input placeholder="W" id="bW_'+i+'" type="number" oninput="calcBoxes()"><input placeholder="H" id="bH_'+i+'" type="number" oninput="calcBoxes()"><input placeholder="ACT KG" id="bA_'+i+'" type="number" step="0.1" oninput="calcBoxes()"><b id="bV_'+i+'">0</b></div>';
+  }
+  document.getElementById('boxesWrap').innerHTML = h;
+  calcBoxes();
+}
+function calcBoxes() {
+  var n = Math.min(20, Math.max(0, parseInt(document.getElementById('bkBoxCount').value,10)||0));
+  var div = isIndia(document.getElementById('bkCountry').value) ? 4500 : 5000;
+  document.getElementById('volTitle').textContent = 'BOX-WISE VOLUMETRIC ('+(div===4500?'DOMESTIC /4500':'INTL /5000')+')';
+  S.boxes = []; var sA=0, sV=0, sC=0;
+  for (var i=1;i<=n;i++) {
+    var l=parseFloat(document.getElementById('bL_'+i).value)||0, w=parseFloat(document.getElementById('bW_'+i).value)||0, h=parseFloat(document.getElementById('bH_'+i).value)||0, a=parseFloat(document.getElementById('bA_'+i).value)||0;
+    var v = Math.round(((l*w*h)/div)*100)/100;
+    document.getElementById('bV_'+i).textContent = v.toFixed(2);
+    sA+=a; sV+=v; sC+=Math.max(a,v);
+    S.boxes.push({box:i,l:l,w:w,h:h,act:a,vol:v});
+  }
+  var rChg = roundHalf(sC);
+  document.getElementById('volSummary').textContent = 'ACT: '+sA.toFixed(2)+' | VOL: '+sV.toFixed(2)+' | CHG: '+rChg+' KG';
+  if (rChg>0) { document.getElementById('bkWeight').value = rChg; calcDomRates(); }
+}
+function calcDomRates() {
+  var c = document.getElementById('bkCountry').value;
+  var box = document.getElementById('domRateBox');
+  if (!isIndia(c)) { box.style.display='none'; document.getElementById('zonePill').style.display='none'; return; }
+  var pin = document.getElementById('bkPin').value.trim();
+  var st = document.getElementById('bkState').value.toUpperCase();
+  var z = 'ROI';
+  if (pin.indexOf('36')===0 || pin.indexOf('37')===0 || pin.indexOf('38')===0 || pin.indexOf('39')===0 || st.indexOf('GUJARAT')!==-1) z='GUJARAT';
+  else if (pin.indexOf('400')===0 || st.indexOf('MUMBAI')!==-1) z='MUMBAI';
+  else if (st.indexOf('KASHMIR')!==-1 || st.indexOf('ASSAM')!==-1 || st.indexOf('HIMACHAL')!==-1) z='SPECIAL';
+  var r = S.data.domRates.find(function(x){ return x.zone===z; });
+  if (!r) return;
+  var w = roundHalf(document.getElementById('bkWeight').value || 0.5);
+  var normAmt = w<=0.5 ? r.halfKg : r.halfKg + Math.ceil(w-0.5)*r.perKg;
+  var savAmt = w<=10 ? r.saverFlat10 : w*r.saverPerKg;
+  var premAmt = w<=0.5 ? r.premHalf : r.premHalf + Math.ceil(w-0.5)*r.premKg;
+  document.getElementById('zonePill').style.display='inline-block';
+  document.getElementById('zonePill').textContent='ZONE: '+z;
+  box.style.display='block';
+  document.getElementById('domChips').innerHTML =
+    '<span class="rate-chip" onclick="pickRate(\'NORMAL\','+normAmt+')">NORMAL: ₹'+normAmt+'</span>' +
+    '<span class="rate-chip" onclick="pickRate(\'SAVER\','+savAmt+')">SAVER: ₹'+savAmt+'</span>' +
+    '<span class="rate-chip" onclick="pickRate(\'PREMIUM\','+premAmt+')">PREMIUM: ₹'+premAmt+'</span>';
+}
+function pickRate(svc,amt){ document.getElementById('bkService').value=svc; document.getElementById('bkAmount').value=amt; }
+function clearBooking(){
+  ['bkEditRow','bkEditOid','bkShipper','bkConsignee','bkConsMob','bkPin','bkCity','bkState','bkWeight','bkAmount','bkService','bkRemark'].forEach(function(id){document.getElementById(id).value='';});
+  document.getElementById('bkCountry').value='INDIA (IN)'; document.getElementById('bkBoxCount').value=0; renderBoxes();
+  document.getElementById('bkFormTitle').textContent='NEW BOOKING (ENTER-TO-ENTER)';
+}
+function submitBooking() {
+  var p = {
+    editRowIndex: document.getElementById('bkEditRow').value,
+    editOrderId: document.getElementById('bkEditOid').value,
+    date: document.getElementById('bkDate').value,
+    shipper: S.user.role==='CUSTOMER' ? S.user.shipper : cleanShipper(document.getElementById('bkShipper').value),
+    consignee: document.getElementById('bkConsignee').value,
+    consigneeMobile: document.getElementById('bkConsMob').value,
+    pincode: document.getElementById('bkPin').value,
+    city: document.getElementById('bkCity').value,
+    state: document.getElementById('bkState').value,
+    country: document.getElementById('bkCountry').value,
+    weight: document.getElementById('bkWeight').value,
+    amount: document.getElementById('bkAmount').value,
+    service: document.getElementById('bkService').value,
+    remark: document.getElementById('bkRemark').value,
+    boxes: S.boxes
+  };
+  document.getElementById('btnSaveBk').disabled=true;
+  google.script.run.withSuccessHandler(function(r){
+    document.getElementById('btnSaveBk').disabled=false;
+    if (!r || !r.ok) return toast((r&&r.error)||'ERROR', true);
+    toast(r.message); clearBooking(); loadData();
+  }).saveBooking(p, S.user);
+}
+
+// BOOKING LIST (NO GST, NO FRANCHISEE TAG)
+function renderList() {
+  var q = (document.getElementById('listSearch').value||'').toUpperCase();
+  var list = S.data.bookings.filter(function(b){
+    if (b.type!=='BOOKING') return false;
+    if (!q) return true;
+    return (b.orderId+' '+b.shipper+' '+b.consignee+' '+b.city+' '+b.awb+' '+b.partner).toUpperCase().indexOf(q)!==-1;
+  });
+  document.getElementById('listCount').textContent = '('+list.length+')';
+  document.getElementById('listBody').innerHTML = list.map(function(b){
+    var j = JSON.stringify(b).replace(/'/g,"&#39;");
+    var canEdit = S.user.role!=='CUSTOMER' || !b.awb;
+    var canVoid = S.user.role!=='CUSTOMER' && b.status==='BOOKED';
+    var pc = b.status==='VOID'?'pill-void':(b.status==='CONNECTED'?'pill-conn':'pill-booked');
+    return '<tr><td><input type="checkbox" class="bk-chk" value="'+esc(b.orderId)+'"></td>' +
+      '<td><b>#'+esc(b.orderId)+'</b></td><td>'+esc(b.date)+'</td><td>'+esc(b.shipper)+'</td><td>'+esc(b.consignee)+'</td>' +
+      '<td>'+getFlag(b.country)+' '+esc(b.city||b.country)+'</td><td>'+b.weight+' KG</td>' +
+      '<td>'+(b.awb?esc(b.partner)+' / <b>'+esc(b.awb)+'</b>':'-')+'</td>' +
+      '<td><span class="pill '+pc+'">'+b.status+'</span></td><td><b>₹'+b.amount+'</b></td>' +
+      '<td style="white-space:nowrap;">' +
+        '<button class="btn btn-navy btn-sm" onclick=\'printLabel('+j+')\'>LABEL</button> ' +
+        '<button class="btn btn-outline btn-sm" onclick=\'printBill('+j+')\'>BILL</button> ' +
+        '<button class="btn btn-green btn-sm" onclick=\'sendWA('+j+')\' title="WhatsApp">'+waIcon()+'</button> ' +
+        (canEdit?'<button class="btn btn-outline btn-sm" onclick=\'editBk('+j+')\'>EDIT</button> ':'') +
+        (canVoid?'<button class="btn btn-red btn-sm" onclick=\'doVoid('+b.rowIndex+',"'+esc(b.orderId)+'")\'>VOID</button>':'') +
+      '</td></tr>';
+  }).join('');
+}
+function editBk(b){
+  document.getElementById('bkEditRow').value=b.rowIndex; document.getElementById('bkEditOid').value=b.orderId;
+  document.getElementById('bkDate').value=b.date; document.getElementById('bkShipper').value=b.shipper;
+  document.getElementById('bkConsignee').value=b.consignee; document.getElementById('bkConsMob').value=b.consigneeMobile||'';
+  document.getElementById('bkPin').value=b.pincode; document.getElementById('bkCity').value=b.city;
+  document.getElementById('bkState').value=b.state; document.getElementById('bkCountry').value=b.country;
+  document.getElementById('bkWeight').value=b.weight; document.getElementById('bkAmount').value=b.amount;
+  document.getElementById('bkService').value=b.service; document.getElementById('bkRemark').value=b.remark;
+  document.getElementById('bkFormTitle').textContent='EDIT ORDER #'+b.orderId;
+  showTab('booking');
+}
+function doVoid(rIdx,oid){
+  if (!confirm('VOID ORDER #'+oid+'?')) return;
+  google.script.run.withSuccessHandler(function(r){ toast(r.message||r.error,!r.ok); if(r.ok) loadData(); }).voidBooking(rIdx,oid,S.user);
+}
+function sendWA(b){
+  var mob = S.user.role==='CUSTOMER' ? (b.consigneeMobile||'') : (b.shipperMobile||'');
+  var msg = '*eParcel Update*\nOrder: #'+b.orderId+'\nConsignee: '+b.consignee+'\nDest: '+[b.city,b.country].filter(Boolean).join(', ')+'\nWt: '+b.weight+' KG\nStatus: '+b.status+(b.awb?('\nPartner: '+b.partner+'\nAWB: '+b.awb):'');
+  window.open('https://wa.me/'+(mob?'91'+mob:'')+'?text='+encodeURIComponent(msg),'_blank');
+}
+
+// PRINT: THERMAL LABEL, BULK 4/A4, A4 BILL (ZERO GST!)
+function printLabel(b){
+  document.getElementById('printArea').innerHTML =
+    '<div style="width:98mm;border:2px solid #0B1B35;padding:10px;font-family:Arial,sans-serif;">' +
+    '<div style="display:flex;justify-content:space-between;border-bottom:3px solid #FFC800;padding-bottom:6px;"><b style="font-size:20px;">eParcel</b><b>#'+esc(b.orderId)+'</b></div>' +
+    '<div style="margin:8px 0;font-size:12px;"><b>FROM:</b> '+esc(b.shipper)+'</div>' +
+    '<div style="margin:8px 0;font-size:14px;"><b>TO: '+esc(b.consignee)+'</b><br>'+esc([b.city,b.state,b.country,b.pincode].filter(Boolean).join(', '))+'</div>' +
+    '<div style="border-top:1px dashed #333;padding-top:6px;display:flex;justify-content:space-between;font-size:12px;"><span>WT: <b>'+b.weight+' KG</b></span><span>AWB: <b>'+esc(b.awb||'PENDING')+'</b></span></div></div>';
+  window.print();
+}
+function printBulkLabels4Up(){
+  var ids=[]; document.querySelectorAll('.bk-chk:checked').forEach(function(c){ ids.push(c.value); });
+  if (!ids.length) return toast('CHECKBOXES SE BOOKING SELECT KAREIN', true);
+  var sel = S.data.bookings.filter(function(b){ return ids.indexOf(String(b.orderId))!==-1; });
+  var pages='';
+  for (var i=0;i<sel.length;i+=4){
+    var cards = sel.slice(i,i+4).map(function(b){
+      return '<div class="a4-lbl-card"><div><div style="display:flex;justify-content:space-between;border-bottom:3px solid #FFC800;padding-bottom:5px;"><b style="font-size:18px;">eParcel</b><b>#'+esc(b.orderId)+'</b></div>' +
+        '<div style="font-size:11px;margin-top:6px;"><b>FROM:</b> '+esc(b.shipper)+'</div>' +
+        '<div style="font-size:13px;margin-top:6px;"><b>TO: '+esc(b.consignee)+'</b><br>'+esc([b.city,b.state,b.country,b.pincode].filter(Boolean).join(', '))+'</div></div>' +
+        '<div style="border-top:1px dashed #555;padding-top:5px;font-size:11px;display:flex;justify-content:space-between;"><span>WT: <b>'+b.weight+' KG</b></span><span>AWB: <b>'+esc(b.awb||'PENDING')+'</b></span></div></div>';
+    }).join('');
+    pages += '<div class="a4-lbl-grid">'+cards+'</div>';
+  }
+  document.getElementById('printArea').innerHTML = pages; window.print();
+}
+function printBill(b){
+  document.getElementById('printArea').innerHTML =
+    '<div style="max-width:700px;margin:0 auto;border:2px solid #0B1B35;padding:24px;font-family:Segoe UI,Arial,sans-serif;">' +
+    '<div style="display:flex;justify-content:space-between;border-bottom:4px solid #FFC800;padding-bottom:10px;margin-bottom:14px;">' +
+      '<div><b style="font-size:28px;color:#0B1B35;">eParcel</b><div style="font-size:12px;">COURIER &amp; LOGISTICS</div></div>' +
+      '<div style="text-align:right;"><b>RECEIPT / BILL</b><br>ORDER: <b>#'+esc(b.orderId)+'</b><br>DATE: '+esc(b.date)+'</div></div>' +
+    '<table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:14px;">' +
+      '<tr><th style="background:#0B1B35;color:#fff;width:50%;">SHIPPER</th><th style="background:#0B1B35;color:#fff;width:50%;">CONSIGNEE</th></tr>' +
+      '<tr><td><b>'+esc(b.shipper)+'</b></td><td><b>'+esc(b.consignee)+'</b><br>'+esc([b.city,b.state,b.country,b.pincode].filter(Boolean).join(', '))+'</td></tr></table>' +
+    '<table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;font-size:13px;">' +
+      '<tr style="background:#F1F5F9;"><th>WEIGHT</th><th>SERVICE</th><th>PARTNER</th><th>AWB NO</th><th>AMOUNT</th></tr>' +
+      '<tr style="text-align:center;"><td>'+b.weight+' KG</td><td>'+esc(b.service||'-')+'</td><td>'+esc(b.partner||'PENDING')+'</td><td><b>'+esc(b.awb||'PENDING')+'</b></td><td style="font-size:16px;"><b>₹'+b.amount+'</b></td></tr></table>' +
+    '</div>';
+  window.print();
+}
+
+// FORWARDING QUEUE
+function renderForwarding(){
+  var pend = S.data.bookings.filter(function(b){ return b.type==='BOOKING' && b.status!=='VOID' && !b.awb; });
+  document.getElementById('fwdBody').innerHTML = pend.length ? pend.map(function(b){
+    return '<tr><td><b>#'+esc(b.orderId)+'</b></td><td>'+esc(b.date)+'</td><td>'+esc(b.shipper)+'</td><td>'+esc(b.consignee)+'</td><td>'+esc(b.city||b.country)+'</td><td>'+b.weight+' KG</td>' +
+      '<td><input id="fp_'+b.rowIndex+'" list="partnerList" value="'+esc(b.partner)+'" style="width:120px;padding:4px;"></td>' +
+      '<td><input id="fa_'+b.rowIndex+'" value="'+esc(b.awb)+'" placeholder="AWB NO" style="width:140px;padding:4px;"></td>' +
+      '<td><button class="btn btn-primary btn-sm" onclick="saveFwd('+b.rowIndex+',\''+esc(b.orderId)+'\')">SAVE</button></td></tr>';
+  }).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px;">ALL SHIPMENTS CONNECTED!</td></tr>';
+}
+function saveFwd(rIdx,oid){
+  var pt = document.getElementById('fp_'+rIdx).value;
+  var aw = document.getElementById('fa_'+rIdx).value;
+  google.script.run.withSuccessHandler(function(r){ toast(r.message||r.error,!r.ok); if(r.ok) loadData(); }).saveForwarding(rIdx,oid,pt,aw,'',S.user);
+}
+
+// PICKUPS & SCAN
+function renderPickups(){
+  document.getElementById('pkBody').innerHTML = S.data.pickups.map(function(p){
+    return '<tr><td><b>'+esc(p.pickupId)+'</b></td><td>'+esc(p.orderId||'-')+'</td><td>'+esc(p.date)+'</td><td>'+esc(p.shipper)+'</td><td>'+esc(p.contact)+'</td><td>'+esc(p.address)+'</td><td>'+p.weight+' KG</td><td><span class="pill '+(p.status==='PICKED_UP'?'pill-conn':'pill-booked')+'">'+p.status+'</span></td></tr>';
+  }).join('');
+}
+function addPickup(){
+  google.script.run.withSuccessHandler(function(r){ toast(r.message||r.error,!r.ok); if(r.ok) loadData(); }).saveManualPickup({
+    date:document.getElementById('pkDate').value, shipper:cleanShipper(document.getElementById('pkShipper').value),
+    contact:document.getElementById('pkContact').value, weight:document.getElementById('pkWt').value,
+    address:document.getElementById('pkAddr').value, orderId:document.getElementById('pkOid').value
+  }, S.user);
+}
+function doScanPickup(){
+  var code = document.getElementById('pkScan').value.trim();
+  google.script.run.withSuccessHandler(function(r){
+    toast(r.message||r.error,!r.ok);
+    if (r.ok) { document.getElementById('pkScan').value=''; loadData(); }
+    document.getElementById('pkScan').focus();
+  }).scanPickupMark(code, S.user);
+}
+
+// PASSBOOK (BOOKING + PAYMENT IN SAME BOOKING TAB)
+function savePay(){
+  google.script.run.withSuccessHandler(function(r){ toast(r.message||r.error,!r.ok); if(r.ok){ document.getElementById('pmAmt').value=''; loadData(); } }).savePayment({
+    date:document.getElementById('pmDate').value, shipper:cleanShipper(document.getElementById('pmShipper').value),
+    amount:document.getElementById('pmAmt').value, payMode:document.getElementById('pmMode').value, remark:document.getElementById('pmRemark').value
+  }, S.user);
+}
+function renderPassbook(){
+  var sf = cleanShipper(document.getElementById('pbFilterShipper').value);
+  var rows = S.data.bookings.filter(function(b){ return (!sf || b.shipper===sf) && b.status!=='VOID'; });
+  var billed=0, paid=0;
+  rows.forEach(function(r){ if (r.type==='PAYMENT') paid+=Math.abs(r.amount); else billed+=r.amount; });
+  document.getElementById('pbSummary').textContent = 'BILLED: ₹'+billed.toLocaleString('en-IN')+'  |  PAID: ₹'+paid.toLocaleString('en-IN')+'  |  BALANCE: ₹'+(billed-paid).toLocaleString('en-IN');
+  document.getElementById('pbBody').innerHTML = rows.map(function(r){
+    return '<tr><td><b>#'+esc(r.orderId)+'</b></td><td>'+esc(r.date)+'</td><td><span class="pill '+(r.type==='PAYMENT'?'pill-pay':'pill-booked')+'">'+r.type+'</span></td><td>'+esc(r.shipper)+'</td><td>'+esc(r.type==='PAYMENT'?r.payMode:r.consignee+' ('+r.awb+')')+'</td><td><b>₹'+r.amount+'</b></td></tr>';
+  }).join('');
+}
+
+// STAFF, CUSTOMERS, RATES, PROFILE
+function genMpin(id){ document.getElementById(id).value = String(Math.floor(100000+Math.random()*900000)); }
+function renderManage(){
+  if (S.user.role!=='ADMIN') return;
+  document.getElementById('stListBody').innerHTML = S.data.users.map(function(u){
+    return '<tr><td>'+esc(u.id)+'</td><td><b>'+esc(u.name)+'</b></td><td>'+esc(u.mobile)+'</td><td>'+esc(u.mpin)+'</td><td>'+esc(Object.keys(u.perms||{}).filter(function(k){return u.perms[k];}).join(', ').toUpperCase())+'</td></tr>';
+  }).join('');
+  document.getElementById('cuListBody').innerHTML = S.data.customers.map(function(c){
+    return '<tr><td>'+esc(c.id)+'</td><td><b>'+esc(c.shipper)+'</b></td><td>'+esc(c.mobile)+'</td><td>'+esc(c.mpin)+'</td><td>'+esc(c.pincode)+'</td></tr>';
+  }).join('');
+  document.getElementById('ratesBody').innerHTML = S.data.domRates.map(function(r,i){
+    return '<tr><td><b>'+esc(r.zone)+'</b></td><td>'+esc(r.label)+'</td><td><input id="rh_'+i+'" type="number" value="'+r.halfKg+'" style="width:80px;"></td><td><input id="rk_'+i+'" type="number" value="'+r.perKg+'" style="width:80px;"></td></tr>';
+  }).join('');
+}
+function addStaff(){
+  google.script.run.withSuccessHandler(function(r){ toast(r.message||r.error,!r.ok); if(r.ok) loadData(); }).saveStaffAccount({
+    name:document.getElementById('stName').value, mobile:document.getElementById('stMob').value, mpin:document.getElementById('stMpin').value,
+    perms:{ booking:document.getElementById('permBk').checked, forwarding:document.getElementById('permFwd').checked, pickup:document.getElementById('permPk').checked, passbook:document.getElementById('permPb').checked }
+  }, S.user);
+}
+function addCustomer(){
+  google.script.run.withSuccessHandler(function(r){ toast(r.message||r.error,!r.ok); if(r.ok) loadData(); }).saveCustomerAccount({
+    shipper:cleanShipper(document.getElementById('cuName').value), mobile:document.getElementById('cuMob').value, mpin:document.getElementById('cuMpin').value
+  }, S.user);
+}
+function saveRates(){
+  var list = S.data.domRates.map(function(r,i){ return { zone:r.zone, label:r.label, halfKg:document.getElementById('rh_'+i).value, perKg:document.getElementById('rk_'+i).value, saverFlat10:r.saverFlat10, saverPerKg:r.saverPerKg, premHalf:r.premHalf, premKg:r.premKg }; });
+  google.script.run.withSuccessHandler(function(r){ toast(r.message||r.error,!r.ok); if(r.ok) loadData(); }).saveDomesticRates(list, S.user);
+}
+function saveProfile(){
+  google.script.run.withSuccessHandler(function(r){ toast(r.message||r.error,!r.ok); if(r.ok){ document.getElementById('pfMpin').value=''; } }).updateProfile({
+    name:document.getElementById('pfName').value, address:document.getElementById('pfAddr').value, pincode:document.getElementById('pfPin').value, mpin:document.getElementById('pfMpin').value
+  }, S.user);
+}
+</script>
+</body>
+</html>
