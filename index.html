@@ -31,7 +31,7 @@ window.google = { script: { run: (function() {
     };
     var methods = [
       'loginUser','getBootstrap','lookupPincode','saveBooking','saveForwarding',
-      'voidBooking','savePayment','saveManualPickup','scanPickupMark',
+      'voidBooking','updateBookingStatus','savePayment','saveManualPickup','scanPickupMark',
       'saveStaffAccount','saveCustomerAccount','updateProfile','saveDomesticRates'
     ];
     methods.forEach(function(m) {
@@ -265,14 +265,14 @@ td { padding:7px; border-bottom:1px solid #E2E8F0; vertical-align:middle; }
 #tab-list .card {
   padding: 12px 14px !important;
 }
-#tab-list .tbl-wrap {
+#tab-home .tbl-wrap, #tab-list .tbl-wrap {
   max-height: calc(100vh - 175px) !important;
   min-height: 520px !important;
   overflow: auto !important;
   border: 1px solid #E2E8F0;
   border-radius: 10px;
 }
-#tab-list table thead th {
+#tab-home table thead th, #tab-list table thead th {
   position: sticky;
   top: 0;
   z-index: 3;
@@ -282,12 +282,12 @@ td { padding:7px; border-bottom:1px solid #E2E8F0; vertical-align:middle; }
   padding: 9px 8px;
   white-space: nowrap;
 }
-#tab-list table tbody td {
+#tab-home table tbody td, #tab-list table tbody td {
   padding: 8px 8px;
   font-size: 12px;
   border-bottom: 1px solid #E2E8F0;
 }
-#tab-list table tbody tr:hover {
+#tab-home table tbody tr:hover, #tab-list table tbody tr:hover {
   background: #FFFBEB;
 }
 #listPager {
@@ -320,7 +320,7 @@ td { padding:7px; border-bottom:1px solid #E2E8F0; vertical-align:middle; }
   }
   .nav-btn { flex-shrink: 0; }
   .side-foot { display: none !important; }
-  #tab-list .tbl-wrap { max-height: calc(100vh - 220px) !important; min-height: 360px !important; }
+  #tab-home .tbl-wrap, #tab-list .tbl-wrap { max-height: calc(100vh - 220px) !important; min-height: 360px !important; }
 }
 
 </style>
@@ -366,7 +366,7 @@ td { padding:7px; border-bottom:1px solid #E2E8F0; vertical-align:middle; }
       <nav class="nav" id="sideNav">
         <button class="nav-btn active" data-tab="home" onclick="showTab('home')">HOME</button>
         <button class="nav-btn" data-tab="booking" onclick="showTab('booking')">BOOKING</button>
-        <button class="nav-btn" data-tab="list" onclick="showTab('list')">BOOKING LIST</button>
+        <button class="nav-btn" data-tab="list" onclick="showTab('home')">BOOKING LIST</button>
         <button class="nav-btn" data-tab="forwarding" id="navFwd" onclick="showTab('forwarding')">FORWARDING <span id="badgeFwd" class="nav-badge" style="display:none;">0</span></button>
         <button class="nav-btn" data-tab="pickup" id="navPk" onclick="showTab('pickup')">PICKUPS &amp; SCAN <span id="badgePk" class="nav-badge" style="display:none;background:#D97706;">0</span></button>
         <button class="nav-btn" data-tab="passbook" id="navPb" onclick="showTab('passbook')">PASSBOOK</button>
@@ -392,11 +392,26 @@ td { padding:7px; border-bottom:1px solid #E2E8F0; vertical-align:middle; }
       <div class="content">
         <!-- HOME -->
         <section id="tab-home" class="sec active">
-          <div class="kpi-grid" id="homeKpis"></div>
+          <div class="kpi-grid" id="homeKpis" style="grid-template-columns:repeat(3,minmax(0,1fr));"></div>
+
           <div class="card">
-            <div class="card-title"><span>RECENT SHIPMENTS</span><button class="btn btn-primary btn-sm" onclick="showTab('booking')">+ NEW BOOKING</button></div>
-            <div class="table-wrap"><table><thead><tr><th>ORDER ID</th><th>DATE</th><th>SHIPPER</th><th>CONSIGNEE</th><th>DEST</th><th>WT</th><th>AWB</th><th>STATUS</th><th>AMOUNT</th></tr></thead><tbody id="homeRecentBody"></tbody></table></div>
+            <div class="card-title">
+              <span>BOOKING LIST <small id="listCount"></small></span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input id="listSearch" placeholder="SEARCH ID, SHIPPER, CONSIGNEE, AWB..." style="padding:6px 10px;border:1.5px solid var(--border);border-radius:6px;width:240px;" oninput="scheduleRenderList()"> <select id="listPageSize" onchange="changeListPageSize(this.value)" style="padding:6px 8px;border:1.5px solid var(--border);border-radius:8px;font-size:12px;font-weight:700;background:#fff;color:#0B1B35;"><option value="50" selected>50 / PAGE</option><option value="100">100 / PAGE</option><option value="500">500 / PAGE</option><option value="ALL">ALL</option></select>
+                <button class="btn btn-primary btn-sm" onclick="printBulkLabels4Up()">BULK LABELS (4/A4)</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th><input type="checkbox" onchange="document.querySelectorAll('.bk-chk').forEach(function(c){c.checked=this.checked;},this)"></th><th>ORDER ID</th><th>DATE</th><th>SHIPPER</th><th>CONSIGNEE</th><th>DEST</th><th>WT</th><th>PARTNER / AWB</th><th>STATUS</th><th>AMOUNT</th><th>ACTIONS</th></tr></thead>
+                <tbody id="listBody"></tbody>
+              </table>
+            </div>
+          
+            <div id="listPager"></div>
           </div>
+        
         </section>
 
         <!-- BOOKING (ENTER-TO-ENTER) -->
@@ -489,25 +504,7 @@ td { padding:7px; border-bottom:1px solid #E2E8F0; vertical-align:middle; }
         </section>
 
         <!-- BOOKING LIST -->
-        <section id="tab-list" class="sec">
-          <div class="card">
-            <div class="card-title">
-              <span>BOOKING LIST <small id="listCount"></small></span>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <input id="listSearch" placeholder="SEARCH ID, SHIPPER, CONSIGNEE, AWB..." style="padding:6px 10px;border:1.5px solid var(--border);border-radius:6px;width:240px;" oninput="scheduleRenderList()"> <select id="listPageSize" onchange="changeListPageSize(this.value)" style="padding:6px 8px;border:1.5px solid var(--border);border-radius:8px;font-size:12px;font-weight:700;background:#fff;color:#0B1B35;"><option value="50" selected>50 / PAGE</option><option value="100">100 / PAGE</option><option value="500">500 / PAGE</option><option value="ALL">ALL</option></select>
-                <button class="btn btn-primary btn-sm" onclick="printBulkLabels4Up()">BULK LABELS (4/A4)</button>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th><input type="checkbox" onchange="document.querySelectorAll('.bk-chk').forEach(function(c){c.checked=this.checked;},this)"></th><th>ORDER ID</th><th>DATE</th><th>SHIPPER</th><th>CONSIGNEE</th><th>DEST</th><th>WT</th><th>PARTNER / AWB</th><th>STATUS</th><th>AMOUNT</th><th>ACTIONS</th></tr></thead>
-                <tbody id="listBody"></tbody>
-              </table>
-            </div>
-          
-            <div id="listPager"></div>
-          </div>
-        </section>
+        <section id="tab-list" class="sec"><div class="card"><b>Booking List ab HOME page par hi dikhti hai.</b> <button class="btn btn-primary btn-sm" onclick="showTab('home')">Open Home</button></div></section>
 
         <!-- FAST FORWARDING QUEUE -->
         <section id="tab-forwarding" class="sec">
@@ -716,25 +713,44 @@ function installPwa() {
 }
 
 // IDLE & SCREEN-LOCK AUTO-LOCK (keeps Mobile Number filled!)
-function resetIdle() {
-  clearTimeout(S.idleTimer);
-  if (!S.user) return;
-  S.idleTimer = setTimeout(function(){ lockNow(false); }, 5 * 60 * 1000);
-}
-['mousemove','keydown','click','touchstart'].forEach(function(ev){ document.addEventListener(ev, resetIdle, {passive:true}); });
-document.addEventListener('visibilitychange', function(){ if (document.hidden && S.user) lockNow(false); });
-document.addEventListener('keydown', function(e){ if (e.ctrlKey && e.key.toLowerCase()==='l') { e.preventDefault(); lockNow(true); } });
+// WHATSAPP-STYLE PERSISTENT LOGIN (stays logged in until user explicitly clicks Logout!)
+function resetIdle() { /* disabled per user request */ }
 
 function lockNow(manual) {
-  var savedMob = S.user ? S.user.mobile : document.getElementById('loginMobile').value;
-  S.user = null; clearTimeout(S.idleTimer);
+  if (manual) {
+    try { localStorage.removeItem('EPARCEL_SESSION'); } catch (e) {}
+  }
+  var savedMob = S.user ? S.user.mobile : (document.getElementById('loginMobile') || {}).value;
+  S.user = null;
+  clearTimeout(S.idleTimer);
   document.getElementById('appShell').style.display = 'none';
   document.getElementById('lockScreen').style.display = 'flex';
-  document.getElementById('loginMobile').value = savedMob || '';
+  document.getElementById('loginMobile').value = manual ? '' : (savedMob || '');
   document.getElementById('loginMpin').value = '';
-  document.getElementById('lockSub').textContent = savedMob ? ('LOCKED — ENTER MPIN FOR ' + savedMob) : 'MOBILE NUMBER & MPIN';
-  setTimeout(function(){ document.getElementById(savedMob ? 'loginMpin' : 'loginMobile').focus(); }, 60);
+  document.getElementById('lockSub').textContent = 'MOBILE NUMBER & MPIN';
+  setTimeout(function(){ document.getElementById('loginMobile').focus(); }, 60);
 }
+
+// Auto-restore saved session on page load (like WhatsApp)
+window.addEventListener('DOMContentLoaded', function() {
+  try {
+    var raw = localStorage.getItem('EPARCEL_SESSION');
+    if (raw) {
+      var u = JSON.parse(raw);
+      if (u && u.mobile && u.role) {
+        S.user = u;
+        document.getElementById('lockScreen').style.display = 'none';
+        document.getElementById('appShell').style.display = 'block';
+        document.getElementById('roleBadge').textContent = u.role;
+        var un = document.getElementById('sideUser'); if (un) un.textContent = u.name || u.mobile;
+        var um = document.getElementById('sideMob'); if (um) um.textContent = u.mobile;
+        applyPerms();
+        showTab('home');
+        loadData();
+      }
+    }
+  } catch (e) {}
+});
 
 // LOGIN
 function doLogin() {
@@ -832,10 +848,10 @@ function renderHome() {
   document.getElementById('badgePk').textContent = pendPk;
   document.getElementById('homeKpis').innerHTML =
     '<div class="kpi gold"><div class="kpi-lbl">TOTAL BOOKED</div><div class="kpi-val">'+bks.length+'</div></div>' +
-    '<div class="kpi"><div class="kpi-lbl">TOTAL BILLED</div><div class="kpi-val">₹'+totAmt.toLocaleString('en-IN')+'</div></div>' +
+    
     '<div class="kpi red"><div class="kpi-lbl">PENDING AWB</div><div class="kpi-val">'+pendFwd+'</div></div>' +
     (S.user.role!=='CUSTOMER' ? '<div class="kpi green"><div class="kpi-lbl">PENDING PICKUPS</div><div class="kpi-val">'+pendPk+'</div></div>' : '');
-  document.getElementById('homeRecentBody').innerHTML = bks.slice(0,12).map(function(b){
+  renderList(); var _rb = document.getElementById('homeRecentBody'); if (_rb) _rb.innerHTML = bks.slice(0,12).map(function(b){
     return '<tr><td><b>#'+esc(b.orderId)+'</b></td><td>'+esc(b.date)+'</td><td>'+esc(b.shipper)+'</td><td>'+esc(b.consignee)+'</td><td>'+getFlag(b.country)+' '+esc(b.city||b.country)+'</td><td>'+b.weight+' KG</td><td>'+esc(b.awb||'-')+'</td><td><span class="pill '+(b.status==='CONNECTED'?'pill-conn':'pill-booked')+'">'+b.status+'</span></td><td><b>₹'+b.amount+'</b></td></tr>';
   }).join('');
 }
@@ -1172,7 +1188,7 @@ function changeListPageSize(val) {
 function gotoListPage(p) {
   window._LIST_PAGE = Math.max(1, p);
   renderList();
-  var wrap = document.querySelector('#tab-list .tbl-wrap');
+  var wrap = document.querySelector('#tab-home .tbl-wrap, #tab-list .tbl-wrap');
   if (wrap) wrap.scrollTop = 0;
 }
 function _rowObj(i) { return window._LIST_FILTERED[i]; }
@@ -1217,7 +1233,13 @@ function renderList() {
       '<td style="white-space:nowrap;">' + getFlag(r.country) + ' ' + esc(r.city || r.country) + '</td>' +
       '<td style="white-space:nowrap;">' + r.weight + ' KG</td>' +
       '<td>' + (r.awb ? esc(r.partner) + ' / <b>' + esc(r.awb) + '</b>' : '-') + '</td>' +
-      '<td><span class="pill ' + pc + '">' + r.status + '</span></td>' +
+      '<td>' + (!isCust && r.status !== 'VOID'
+        ? '<select onchange="changeBkStatus(\'' + esc(r.orderId) + '\',this.value)" style="padding:4px 6px;border-radius:6px;border:1.5px solid #CBD5E1;font-size:11px;font-weight:800;background:#fff;color:' + (r.status==='DELIVERED'?'#15803D':(r.status==='CONNECTED'?'#1D4ED8':'#92400E')) + ';">' +
+            '<option value="BOOKED"' + (r.status==='BOOKED'?' selected':'') + '>BOOKED</option>' +
+            '<option value="CONNECTED"' + (r.status==='CONNECTED'?' selected':'') + '>CONNECTED</option>' +
+            '<option value="DELIVERED"' + (r.status==='DELIVERED'?' selected':'') + '>DELIVERED</option>' +
+          '</select>'
+        : '<span class="pill ' + pc + '">' + r.status + '</span>') + '</td>' +
       '<td style="white-space:nowrap;"><b>₹' + r.amount + '</b></td>' +
       '<td style="white-space:nowrap;">' +
         '<button class="btn btn-navy btn-sm" onclick="printLabel(_rowObj(' + k + '))">LABEL</button> ' +
@@ -1247,10 +1269,32 @@ function renderList() {
   }
 }
 
+
+function changeBkStatus(oid, newSt) {
+  google.script.run.withSuccessHandler(function(res){
+    if (res && res.ok) {
+      var list = (S.data && S.data.bookings) ? S.data.bookings : [];
+      for (var i = 0; i < list.length; i++) {
+        if (String(list[i].orderId) === String(oid)) { list[i].status = newSt; break; }
+      }
+      renderList();
+      toast('#' + oid + ' -> ' + newSt);
+    } else {
+      toast((res && res.error) || 'Status update failed', true);
+    }
+  }).withFailureHandler(function(err){ toast(err.message || 'Error', true); }).updateBookingStatus(oid, newSt, S.user);
+}
+
 function editBk(b){
   document.getElementById('bkEditRow').value=b.rowIndex; document.getElementById('bkEditOid').value=b.orderId;
   document.getElementById('bkDate').value=b.date; document.getElementById('bkShipper').value=b.shipper;
   document.getElementById('bkConsignee').value=b.consignee; document.getElementById('bkConsMob').value=b.consigneeMobile||'';
+  var _cnRec = ((S.data && S.data.consignees) || []).find(function(x){ return String(x.name||'').toUpperCase() === String(b.consignee||'').toUpperCase(); });
+  if (document.getElementById('bkConsAddr')) document.getElementById('bkConsAddr').value = b.consigneeAddress || (_cnRec ? (_cnRec.address || '') : '');
+  if (document.getElementById('bkShipperMob')) document.getElementById('bkShipperMob').value = b.shipperMobile || '';
+  if (document.getElementById('bkPartner')) document.getElementById('bkPartner').value = b.partner || '';
+  if (document.getElementById('bkPartnerAwb')) document.getElementById('bkPartnerAwb').value = b.awb || '';
+  if (document.getElementById('bkPayMode') && b.payMode) document.getElementById('bkPayMode').value = b.payMode;
   document.getElementById('bkPin').value=b.pincode; document.getElementById('bkCity').value=b.city;
   document.getElementById('bkState').value=b.state; document.getElementById('bkCountry').value=b.country;
   document.getElementById('bkWeight').value=b.weight; document.getElementById('bkAmount').value=b.amount;
