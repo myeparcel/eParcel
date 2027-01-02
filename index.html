@@ -928,6 +928,14 @@ html, body { max-width: 100vw; overflow-x: clip; -webkit-text-size-adjust: 100%;
   table { -webkit-overflow-scrolling: touch; }
 }
 </style>
+<style id="epConsigneeSuggestCSS">
+  #cbSuggestBox, #abSuggestBox {
+    max-height: 260px !important;
+    overflow-y: auto !important;
+    z-index: 9995 !important;
+    box-shadow: 0 12px 30px rgba(11,27,53,0.18) !important;
+  }
+</style>
 </head>
 <body class="bg-slate-50 text-slate-900 antialiased min-h-screen flex flex-col overflow-x-hidden pb-16 md:pb-0">
 
@@ -5204,8 +5212,13 @@ html, body { max-width: 100vw; overflow-x: clip; -webkit-text-size-adjust: 100%;
         }
         return savedConsignees;
       }
-      const owner = String((currentSession && currentSession.name) || '').trim().toUpperCase();
-      return savedConsignees.filter(c => c && String(c.ownerShipper || '').trim().toUpperCase() === owner);
+      const owner = String((currentSession && (currentSession.shipper || currentSession.name)) || '').trim().toUpperCase();
+      return savedConsignees.filter(c => {
+        if (!c || !c.name) return false;
+        const own = String(c.ownerShipper || '').trim().toUpperCase();
+        // Backend strictly scopes Customer consignees; allow own matches + blank ownerShipper (from AppSheet CONSIGNEE tab)
+        return !own || own === owner;
+      });
     }
 
     function updateSavedBadges() {
@@ -5303,10 +5316,27 @@ html, body { max-width: 100vw; overflow-x: clip; -webkit-text-size-adjust: 100%;
         return cName.includes(q) || cPin.includes(q) || cCC.includes(q) || cCN.includes(q) || cCity.includes(q) || cAddr.includes(q) || cPhone.includes(q);
       });
 
-      // Strictly filter by selected country so dropdown checks if consignee exists IN that selected country
+      // Match country flexibly ("INDIA (IN)" <-> "IN" <-> "INDIA", "USA (US)" <-> "US", etc.)
+      const normCC = (val) => {
+        const u = String(val || 'IN').trim().toUpperCase();
+        const paren = u.match(/\(([A-Z]{2})\)/);
+        if (paren) return paren[1];
+        if (u === 'IN' || u.indexOf('INDIA') >= 0) return 'IN';
+        if (u === 'US' || u.indexOf('USA') >= 0 || u.indexOf('UNITED STATES') >= 0) return 'US';
+        if (u === 'GB' || u === 'UK' || u.indexOf('UNITED KINGDOM') >= 0) return 'GB';
+        if (u === 'AE' || u.indexOf('UAE') >= 0 || u.indexOf('DUBAI') >= 0) return 'AE';
+        if (u === 'CA' || u.indexOf('CANADA') >= 0) return 'CA';
+        if (u === 'AU' || u.indexOf('AUSTRALIA') >= 0) return 'AU';
+        return u;
+      };
       if (selCountry) {
-        const countryMatches = matches.filter(c => String(c.country || 'IN').trim().toUpperCase() === selCountry);
-        matches = countryMatches;
+        const targetCC = normCC(selCountry);
+        const countryMatches = matches.filter(c => {
+          const rawC = String(c.country || 'IN').trim().toUpperCase();
+          return rawC === selCountry || normCC(rawC) === targetCC || rawC.indexOf(targetCC) >= 0;
+        });
+        // Show matching-country consignees first; if user typed a query and none matched this country, show all matches
+        if (countryMatches.length > 0 || !q) matches = countryMatches;
       }
 
       if (!matches.length) {
@@ -6179,7 +6209,7 @@ html, body { max-width: 100vw; overflow-x: clip; -webkit-text-size-adjust: 100%;
 
       const pendingSummaries = summaries.filter(s => Math.round(Number(s.walletBal || 0)) !== 0 || Math.round(Number(s.netPend || 0)) !== 0);
       if (!pendingSummaries.length) {
-        bubbleList.innerHTML = '<div class="text-center text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-2xl p-5 font-bold text-xs">Sabhi parties settled hain! (₹0 Pending)</div>';
+        bubbleList.innerHTML = '<div class="text-center text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-2xl p-5 font-bold text-xs">Sabhi parties settled hain! (â‚¹0 Pending)</div>';
         return;
       }
       bubbleList.innerHTML = pendingSummaries.map(s => {
@@ -7318,7 +7348,7 @@ html, body { max-width: 100vw; overflow-x: clip; -webkit-text-size-adjust: 100%;
       if (hint) {
         hint.classList.remove('hidden');
         hint.className = 'w-full text-[11px] font-bold text-emerald-700 pl-1';
-        hint.textContent = 'Order #' + b.orderId + ' (' + (b.shipper || '-') + ') • Current: ' + String(b.status || 'BOOKED').toUpperCase() + ' → Suggested: ' + nextSt.toUpperCase();
+        hint.textContent = 'Order #' + b.orderId + ' (' + (b.shipper || '-') + ') â€¢ Current: ' + String(b.status || 'BOOKED').toUpperCase() + ' â†’ Suggested: ' + nextSt.toUpperCase();
       }
     }
     window.syncOfficeScanHint = syncOfficeScanHint;
@@ -7338,7 +7368,7 @@ html, body { max-width: 100vw; overflow-x: clip; -webkit-text-size-adjust: 100%;
       const prevSt = b.status || 'Booked';
       b.status = newStatus;
       const loc = (newStatus.toUpperCase() === 'DELIVERED' || newStatus.toUpperCase() === 'OUT FOR DELIVERY') ? (b.city || 'DESTINATION') : 'SURAT HUB';
-      addShipmentUpdate(b, newStatus, 'Office Hub Scan (' + prevSt + ' → ' + newStatus + ') • ' + (b.partner || 'eParcel') + (b.awb ? ' • AWB ' + b.awb : ''), loc);
+      addShipmentUpdate(b, newStatus, 'Office Hub Scan (' + prevSt + ' â†’ ' + newStatus + ') â€¢ ' + (b.partner || 'eParcel') + (b.awb ? ' â€¢ AWB ' + b.awb : ''), loc);
       if (typeof gsSyncCall === 'function') {
         gsSyncCall('updateBookingStatus', String(b.orderId), newStatus.toUpperCase());
       }
@@ -7591,7 +7621,7 @@ html, body { max-width: 100vw; overflow-x: clip; -webkit-text-size-adjust: 100%;
             </span>
             <div class="min-w-0">
               <div class="text-[11px] font-extrabold text-navy-900 truncate">${isDom ? c.label : c.company}</div>
-              <div class="text-[10px] font-semibold text-slate-500 truncate">${isDom ? (c.perKg > 0 ? ('&#8377;' + c.perKg + '/kg') : 'Domestic') : (c.label + (c.perKg > 0 ? ' • &#8377;' + c.perKg + '/kg' : ''))}</div>
+              <div class="text-[10px] font-semibold text-slate-500 truncate">${isDom ? (c.perKg > 0 ? ('&#8377;' + c.perKg + '/kg') : 'Domestic') : (c.label + (c.perKg > 0 ? ' â€¢ &#8377;' + c.perKg + '/kg' : ''))}</div>
             </div>
           </div>
           <span class="text-xs font-extrabold font-mono text-navy-900 shrink-0">${c.price > 0 ? ('&#8377;' + Number(c.price).toLocaleString('en-IN')) : '&#8212;'}</span>
@@ -28118,16 +28148,16 @@ ${closing}
           e.dr = 0;
           e.cr = pAmt;
           e.payStatus = 'PAID';
-          e.title = 'PAYMENT RECEIVED' + (e.orderId ? ' — ' + e.orderId : '');
+          e.title = 'PAYMENT RECEIVED' + (e.orderId ? ' â€” ' + e.orderId : '');
           var pMode = String((src && src.payMode) || e.payMode || 'PAYMENT').toUpperCase();
           var pRem = String((src && src.remark) || '').trim();
-          e.sub = pMode + (pRem ? ' • ' + pRem : ' • Account Credit');
+          e.sub = pMode + (pRem ? ' â€¢ ' + pRem : ' â€¢ Account Credit');
         } else {
           e.entryKind = 'BOOKING';
           e.type = 'DR';
           if (src) {
-            e.title = 'BOOKING — ORDER #' + (src.orderId || e.orderId || '');
-            e.sub = (src.consignee || '-') + (src.city ? ' (' + src.city + ')' : '') + ' • ' + (src.weight || 0) + ' KG' + (src.awb ? ' • AWB: ' + src.awb : '');
+            e.title = 'BOOKING â€” ORDER #' + (src.orderId || e.orderId || '');
+            e.sub = (src.consignee || '-') + (src.city ? ' (' + src.city + ')' : '') + ' â€¢ ' + (src.weight || 0) + ' KG' + (src.awb ? ' â€¢ AWB: ' + src.awb : '');
           }
         }
         runBal += (Number(e.dr || 0) - Number(e.cr || 0));
@@ -28332,19 +28362,19 @@ ${closing}
       var isIntl = !(_c === 'IN' || _c.indexOf('INDIA') >= 0 || _cn.indexOf('INDIA') >= 0 || (_c === '' && _cn === ''));
       var escAwb = String(b.awb || '').replace(/"/g, '&quot;');
       var escP = String(b.partner || '').replace(/"/g, '&quot;');
-      var _isPayRow = !!b.isPayment || String(b.type || '').toUpperCase() === 'PAYMENT' || /^PAY\d*$/i.test(oid);
+      var _isPayRow = !!b.isPayment || String(b.type || '').toUpperCase() === 'PAYMENT' || /^(PAY\d*|11\d{6})$/i.test(oid);
       if (_isPayRow) {
         var _pAmt = Math.abs(Number(b.amount || 0));
         var _pMode = /CASH/i.test(String(b.payMode || '')) ? 'CASH' : 'TRANSFER';
         return '<tr data-oid="' + oid + '" class="border-b border-emerald-100 bg-emerald-50/40 text-xs">'
-          + '<td class="px-2 py-2 text-center align-middle text-slate-300">—</td>'
+          + '<td class="px-2 py-2 text-center align-middle text-slate-300">â€”</td>'
           + '<td class="px-2 py-2 align-middle font-extrabold text-emerald-800 whitespace-nowrap">#' + oid + '<div class="text-[10px] font-medium text-emerald-600">' + (b.date || '') + '</div></td>'
-          + '<td class="px-2 py-2 align-middle font-bold text-slate-800">' + (b.shipper || '-') + '<div class="text-[10px] font-semibold text-emerald-700">PAYMENT • ' + _pMode + (b.shipperMobile ? ' • ' + b.shipperMobile : '') + '</div></td>'
-          + '<td class="px-2 py-2 align-middle text-slate-300">—</td>'
-          + '<td class="px-1.5 py-2 align-middle text-center text-slate-300">—</td>'
-          + '<td class="px-1.5 py-2 align-middle text-center text-slate-300">—</td>'
-          + '<td class="px-1.5 py-2 align-middle text-right font-extrabold text-emerald-700 whitespace-nowrap">+₹' + _pAmt.toLocaleString('en-IN') + '</td>'
-          + '<td class="px-2 py-2 align-middle text-center text-slate-300">—</td>'
+          + '<td class="px-2 py-2 align-middle font-bold text-slate-800">' + (b.shipper || '-') + '<div class="text-[10px] font-semibold text-emerald-700">PAYMENT â€¢ ' + _pMode + (b.shipperMobile ? ' â€¢ ' + b.shipperMobile : '') + '</div></td>'
+          + '<td class="px-2 py-2 align-middle text-slate-300">â€”</td>'
+          + '<td class="px-1.5 py-2 align-middle text-center text-slate-300">â€”</td>'
+          + '<td class="px-1.5 py-2 align-middle text-center text-slate-300">â€”</td>'
+          + '<td class="px-1.5 py-2 align-middle text-right font-extrabold text-emerald-700 whitespace-nowrap">+â‚¹' + _pAmt.toLocaleString('en-IN') + '</td>'
+          + '<td class="px-2 py-2 align-middle text-center text-slate-300">â€”</td>'
           + '<td class="px-2 py-2 align-middle whitespace-nowrap"><div class="flex items-center gap-1">'
           +   '<button type="button" data-oid="' + oid + '" onclick="window.__epSendPaymentWA(this.dataset.oid,event)" title="Send Payment Receipt on WhatsApp" class="w-7 h-7 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white inline-flex items-center justify-center shadow-xs">'
           +     '<svg viewBox="0 0 24 24" class="w-4 h-4 fill-current"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.6 5.96L0 24l6.33-1.66a11.88 11.88 0 0 0 5.73 1.46h.01c6.55 0 11.89-5.34 11.89-11.9 0-3.18-1.24-6.17-3.44-8.42zM12.07 21.8h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.76.99 1-3.66-.24-.38a9.86 9.86 0 0 1-1.51-5.26c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.12 1.03 6.99 2.9a9.83 9.83 0 0 1 2.89 6.99c0 5.46-4.44 9.9-9.87 9.9zm5.44-7.43c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.22 3.08.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.22 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.69.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>'
@@ -28576,13 +28606,13 @@ ${closing}
       if (el) el.remove();
     });
     document.querySelectorAll('.cod-feature-ui, .cod-pending-badge').forEach(function(el) { el.remove(); });
-    // Strip any stray "Wallet ₹" buttons or "Dom ₹/kg" / "Intl ₹/kg" pills inside Staff list
+    // Strip any stray "Wallet â‚¹" buttons or "Dom â‚¹/kg" / "Intl â‚¹/kg" pills inside Staff list
     var stfListEl = document.getElementById('adminStaffList');
     if (stfListEl) {
       var cleanStaffBadges = function() {
         stfListEl.querySelectorAll('button, span').forEach(function(el) {
           var txt = (el.textContent || '').trim();
-          if (/^Wallet\s*₹/i.test(txt) || /^(Dom|Intl)\s*₹\d+(\.\d+)?\/kg$/i.test(txt)) {
+          if (/^Wallet\s*â‚¹/i.test(txt) || /^(Dom|Intl)\s*â‚¹\d+(\.\d+)?\/kg$/i.test(txt)) {
             el.remove();
           }
         });
@@ -28713,7 +28743,7 @@ ${closing}
     try {
       if (Array.isArray(res.bookings)) {
         var normBk = res.bookings.map(function(b) {
-          var isPay = !!b.isPayment || String(b.type || '').toUpperCase() === 'PAYMENT' || /^PAY\d*$/i.test(String(b.orderId || ''));
+          var isPay = !!b.isPayment || String(b.type || '').toUpperCase() === 'PAYMENT' || /^(PAY\d*|11\d{6})$/i.test(String(b.orderId || ''));
           return Object.assign({}, b, {
             orderId: String(b.orderId || ''),
             type: isPay ? 'PAYMENT' : (b.type || 'BOOKING'),
@@ -28767,13 +28797,22 @@ ${closing}
       }
 
       if (Array.isArray(res.consignees)) {
-        var normCn = res.consignees.map(function(c) {
+        var _sessOwner = String((typeof currentSession !== 'undefined' && currentSession && (currentSession.shipper || currentSession.name)) || '').trim().toUpperCase();
+        var normCn = res.consignees.map(function(c, idx) {
+          var _nm = String(c.name || '').trim().toUpperCase();
+          var _ph = String(c.contact || c.phone || c.mobile || '').replace(/\D/g, '');
+          var _pin = String(c.pincode || c.pin || '').trim().toUpperCase();
           return {
-            name: String(c.name || '').trim().toUpperCase(),
-            contact: String(c.contact || c.mobile || '').replace(/\D/g, ''),
-            mobile: String(c.contact || c.mobile || '').replace(/\D/g, ''),
+            id: c.id || ('cn_' + _nm.replace(/[^A-Z0-9]/g, '') + '_' + idx),
+            ownerShipper: String(c.ownerShipper || ((typeof currentSession !== 'undefined' && currentSession && String(currentSession.role || '').toLowerCase() === 'customer') ? _sessOwner : '') || '').trim().toUpperCase(),
+            franchiseId: c.franchiseId || 'HQ',
+            name: _nm,
+            contact: _ph,
+            phone: _ph,
+            mobile: _ph,
             address: String(c.address || '').trim().toUpperCase(),
-            pincode: String(c.pincode || '').trim().toUpperCase(),
+            pincode: _pin,
+            pin: _pin,
             city: String(c.city || '').trim().toUpperCase(),
             state: String(c.state || '').trim().toUpperCase(),
             country: String(c.country || 'INDIA (IN)').trim().toUpperCase()
@@ -28934,7 +28973,7 @@ ${closing}
             _sb.onclick = function() { _sb.textContent = 'Syncing...'; window.__epLiveFetchBootstrap(true); };
             document.body.appendChild(_sb);
           }
-          _sb.textContent = 'Live: ' + _bkC + ' bk • ' + _pkC + ' pk • ' + _shC + ' cust • ' + _cnC + ' addr';
+          _sb.textContent = 'Live: ' + _bkC + ' bk â€¢ ' + _pkC + ' pk â€¢ ' + _shC + ' cust â€¢ ' + _cnC + ' addr';
           _sb.style.background = '#0B1B35';
           _sb.style.color = '#FFC800';
           _sb.style.opacity = '0.92';
@@ -28950,7 +28989,7 @@ ${closing}
         _inFlight = false;
         console.warn('[eParcel Live] Sync failed:', err);
         try {
-          if (typeof toast === 'function') toast('Live Sheet sync failed — retrying...');
+          if (typeof toast === 'function') toast('Live Sheet sync failed â€” retrying...');
         } catch (_) {}
       });
   };
@@ -29107,7 +29146,7 @@ ${closing}
     panel.innerHTML = ''
       + '<div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">'
       + '  <div class="bg-[#0B1B35] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">'
-      + '    <div><div class="font-extrabold text-sm sm:text-base">Rates (Simple Single Sheet — RATE_MASTER)</div><div class="text-[11px] text-[#FFC800] font-semibold">Domestic &amp; International zones — add, edit &amp; delete live</div></div>'
+      + '    <div><div class="font-extrabold text-sm sm:text-base">Rates (Simple Single Sheet â€” RATE_MASTER)</div><div class="text-[11px] text-[#FFC800] font-semibold">Domestic &amp; International zones â€” add, edit &amp; delete live</div></div>'
       + '    <div class="flex flex-wrap items-center gap-1.5">'
       + '      <button type="button" onclick="window.__epRmFilter=\'ALL\';window.__epRenderSimpleRatesPanel()" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold ' + (flt==='ALL'?'bg-[#FFC800] text-[#0B1B35]':'bg-white/15 text-white') + '">ALL (' + all.length + ')</button>'
       + '      <button type="button" onclick="window.__epRmFilter=\'DOMESTIC\';window.__epRenderSimpleRatesPanel()" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold ' + (flt==='DOMESTIC'?'bg-[#FFC800] text-[#0B1B35]':'bg-white/15 text-white') + '">DOMESTIC</button>'
@@ -29259,7 +29298,7 @@ ${closing}
       if (!shp) return;
       var isVoid = String(b.status || '').toUpperCase() === 'VOID' || !!b.voided;
       if (isVoid) return;
-      var isPay = !!b.isPayment || String(b.type || '').toUpperCase() === 'PAYMENT' || /^PAY\d*$/i.test(String(b.orderId || ''));
+      var isPay = !!b.isPayment || String(b.type || '').toUpperCase() === 'PAYMENT' || /^(PAY\d*|11\d{6})$/i.test(String(b.orderId || ''));
       var amt = Math.abs(Number(b.amount || 0));
       if (!partyMap[shp]) partyMap[shp] = { dr: 0, cr: 0 };
       if (isPay) partyMap[shp].cr += amt;
@@ -29273,19 +29312,19 @@ ${closing}
 
     var totalDue = dueList.reduce(function(s, x) { return s + x.due; }, 0);
     var lines = [
-      '*eParcel — Pending Payment Summary*',
+      '*eParcel â€” Pending Payment Summary*',
       'Date: ' + dateStr,
-      '━━━━━━━━━━━━━━━━━━'
+      'â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”'
     ];
     if (dueList.length) {
       dueList.forEach(function(x, i) {
-        lines.push((i + 1) + '. ' + x.name + ': *₹' + x.due.toLocaleString('en-IN') + '*');
+        lines.push((i + 1) + '. ' + x.name + ': *â‚¹' + x.due.toLocaleString('en-IN') + '*');
       });
     } else {
-      lines.push('All parties settled! (₹0 Pending)');
+      lines.push('All parties settled! (â‚¹0 Pending)');
     }
-    lines.push('━━━━━━━━━━━━━━━━━━');
-    lines.push('*Total Pending: ₹' + totalDue.toLocaleString('en-IN') + '*');
+    lines.push('â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”');
+    lines.push('*Total Pending: â‚¹' + totalDue.toLocaleString('en-IN') + '*');
 
     var waUrl = 'https://wa.me/91' + adminMob + '?text=' + encodeURIComponent(lines.join('\n'));
     window.open(waUrl, '_blank', 'noopener');
@@ -29435,7 +29474,7 @@ ${closing}
     win.document.close();
   };
 
-  // Open FULL Passbook for ANY customer clicked inside Customer List (even if ₹0 settled!)
+  // Open FULL Passbook for ANY customer clicked inside Customer List (even if â‚¹0 settled!)
   window.__epOpenCustomerFullPassbook = function(partyName) {
     var nm = String(partyName || '').trim().toUpperCase();
     if (!nm) return;
@@ -29504,7 +29543,7 @@ ${closing}
 
 
 <style id="epCleanV24BookingUXCSS">
-  /* Clickable Service Card List — NO dropdown! Side panel on desktop, below on mobile */
+  /* Clickable Service Card List â€” NO dropdown! Side panel on desktop, below on mobile */
   .ep-v24-svc-panel {
     background: #f8fafc;
     border: 1.5px solid #e2e8f0;
@@ -29586,10 +29625,10 @@ ${closing}
 <script id="epCleanV24BookingUX">
 (function() {
   var DEFAULT_DOM_SVCS = [
-    { company: 'eParcel', name: 'NORMAL', sub: 'Standard Surface • Economical' },
-    { company: 'eParcel', name: 'EXPRESS', sub: 'Fast Air / Saver • 1-3 Days' },
-    { company: 'eParcel', name: 'PREMIUM', sub: 'Priority Air • Next Day' },
-    { company: 'eParcel', name: 'CARGO', sub: 'Heavy Box • Commercial' }
+    { company: 'eParcel', name: 'NORMAL', sub: 'Standard Surface â€¢ Economical' },
+    { company: 'eParcel', name: 'EXPRESS', sub: 'Fast Air / Saver â€¢ 1-3 Days' },
+    { company: 'eParcel', name: 'PREMIUM', sub: 'Priority Air â€¢ Next Day' },
+    { company: 'eParcel', name: 'CARGO', sub: 'Heavy Box â€¢ Commercial' }
   ];
   var DEFAULT_INTL_SVCS = [
     { company: 'eParcel', name: 'INTL ECONOMY', sub: 'Budget International Air' },
@@ -29620,7 +29659,7 @@ ${closing}
         if (!z || seen[key]) return;
         if (Object.keys(seen).length >= 16) return;
         seen[key] = true;
-        base.push({ company: comp, name: z, sub: r.normKg ? ('₹' + r.normKg + '/kg • ' + comp) : comp });
+        base.push({ company: comp, name: z, sub: r.normKg ? ('â‚¹' + r.normKg + '/kg â€¢ ' + comp) : comp });
       });
     }
     return { isDom: isDom, list: base };
@@ -29640,7 +29679,7 @@ ${closing}
     var hiddenSvc = panelEl.dataset.selectedSvc || (svcInput && svcInput.value) || info.list[0].name;
     panelEl.innerHTML =
       '<div style="display:flex;align-items:center;justify-content:space-between;">' +
-        '<span style="font-weight:800;font-size:11px;color:#0B1B35;">' + (info.isDom ? '🇮🇳 Domestic Services' : '🌍 International Services') + '</span>' +
+        '<span style="font-weight:800;font-size:11px;color:#0B1B35;">' + (info.isDom ? 'ðŸ‡®ðŸ‡³ Domestic Services' : 'ðŸŒ International Services') + '</span>' +
         '<span style="font-size:9px;font-weight:700;color:#64748b;text-transform:uppercase;">Click to Select</span>' +
       '</div>' +
       '<div class="ep-v24-svc-grid">' +
@@ -29685,7 +29724,7 @@ ${closing}
     mountCameraTop(form, prefix);
     var partnerInp = document.getElementById(prefix === 'ab' ? 'abPartner' : 'cbPartner');
     if (partnerInp && !String(partnerInp.value || '').trim()) partnerInp.value = 'eParcel';
-    // Remove old V24 side service panel — using clean native Customer-style #abSrvCards / #cbSrvCards inside the form!
+    // Remove old V24 side service panel â€” using clean native Customer-style #abSrvCards / #cbSrvCards inside the form!
     var oldP = document.getElementById(prefix + 'V24ServicePanel');
     if (oldP) oldP.remove();
     if (prefix === 'ab') {
@@ -29923,13 +29962,13 @@ ${closing}
     var out = { intent: 'BOOKING', raw: t, fields: {} };
 
     // Detect intent (Hinglish + Hindi + English)
-    if (/(PAYMENT|JAMA|PAID|RECEIVED|PAY|पेमेंट|जमा|पैसा|आया)/i.test(t)) {
+    if (/(PAYMENT|JAMA|PAID|RECEIVED|PAY|à¤ªà¥‡à¤®à¥‡à¤‚à¤Ÿ|à¤œà¤®à¤¾|à¤ªà¥ˆà¤¸à¤¾|à¤†à¤¯à¤¾)/i.test(t)) {
       out.intent = 'PAYMENT';
-    } else if (/(PICKUP|COLLECT|UTHANA|पिकअप|उठाना)/i.test(t)) {
+    } else if (/(PICKUP|COLLECT|UTHANA|à¤ªà¤¿à¤•à¤…à¤ª|à¤‰à¤ à¤¾à¤¨à¤¾)/i.test(t)) {
       out.intent = 'PICKUP';
-    } else if (/(CUSTOMER|NEW PARTY|NAYA CUSTOMER|PARTY ADD|कस्टमर|नई पार्टी)/i.test(t) && !/(BOOK|PARCEL|बुकिंग|पार्सल)/i.test(t)) {
+    } else if (/(CUSTOMER|NEW PARTY|NAYA CUSTOMER|PARTY ADD|à¤•à¤¸à¥à¤Ÿà¤®à¤°|à¤¨à¤ˆ à¤ªà¤¾à¤°à¥à¤Ÿà¥€)/i.test(t) && !/(BOOK|PARCEL|à¤¬à¥à¤•à¤¿à¤‚à¤—|à¤ªà¤¾à¤°à¥à¤¸à¤²)/i.test(t)) {
       out.intent = 'CUSTOMER';
-    } else if (/(ADDRESS|CONSIGNEE|PATA|कंसाइनी|एड्रेस|पता)/i.test(t) && !/(BOOK|PARCEL|KG|KILO|बुकिंग|पार्सल)/i.test(t)) {
+    } else if (/(ADDRESS|CONSIGNEE|PATA|à¤•à¤‚à¤¸à¤¾à¤‡à¤¨à¥€|à¤à¤¡à¥à¤°à¥‡à¤¸|à¤ªà¤¤à¤¾)/i.test(t) && !/(BOOK|PARCEL|KG|KILO|à¤¬à¥à¤•à¤¿à¤‚à¤—|à¤ªà¤¾à¤°à¥à¤¸à¤²)/i.test(t)) {
       out.intent = 'ADDRESS';
     } else {
       out.intent = 'BOOKING';
@@ -29938,8 +29977,8 @@ ${closing}
     // Extract common entities
     var mobMatch = t.match(/([6-9]\d{9})/);
     var pinMatch = t.match(/(\d{6})/);
-    var wtMatch = t.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilo|kgs|किलो|gm|g|gram)/i);
-    var amtMatch = t.match(/(?:rs\.?|₹|inr|rupaye|rupees|रुपये)?\s*(\d{2,7})\s*(?:rs\.?|₹|rupaye|rupees|रुपये)?/i);
+    var wtMatch = t.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilo|kgs|à¤•à¤¿à¤²à¥‹|gm|g|gram)/i);
+    var amtMatch = t.match(/(?:rs\.?|â‚¹|inr|rupaye|rupees|à¤°à¥à¤ªà¤¯à¥‡)?\s*(\d{2,7})\s*(?:rs\.?|â‚¹|rupaye|rupees|à¤°à¥à¤ªà¤¯à¥‡)?/i);
 
     if (mobMatch) out.fields.mobile = mobMatch[1];
     if (pinMatch && (!mobMatch || mobMatch[1].indexOf(pinMatch[1]) === -1)) out.fields.pincode = pinMatch[1];
@@ -29956,9 +29995,9 @@ ${closing}
     if (knownCons) out.fields.consignee = knownCons;
 
     // Heuristic Hinglish extraction if not in known list
-    var seMatch = t.match(/([a-zA-Z0-9\s]{2,28})\s+(?:se|से)/i);
+    var seMatch = t.match(/([a-zA-Z0-9\s]{2,28})\s+(?:se|à¤¸à¥‡)/i);
     if (!out.fields.shipper && seMatch) out.fields.shipper = seMatch[1].trim().toUpperCase().replace(/^(BHAI|PLS|PLEASE|NEW|EK)\s+/i, '');
-    var kaMatch = t.match(/(?:se|से)\s+([a-zA-Z\s]{2,28}?)\s+(?:ka|ki|ke|ko|to|का|की|के|को|booking|parcel|\d)/i);
+    var kaMatch = t.match(/(?:se|à¤¸à¥‡)\s+([a-zA-Z\s]{2,28}?)\s+(?:ka|ki|ke|ko|to|à¤•à¤¾|à¤•à¥€|à¤•à¥‡|à¤•à¥‹|booking|parcel|\d)/i);
     if (!out.fields.consignee && kaMatch) out.fields.consignee = kaMatch[1].trim().toUpperCase();
 
     // Partner & Service
@@ -29968,29 +30007,29 @@ ${closing}
     }
     if (!out.fields.partner && out.intent === 'BOOKING') out.fields.partner = 'eParcel';
 
-    if (/PREMIUM|PRIORITY|प्रीमियम/i.test(t)) out.fields.service = 'PREMIUM';
-    else if (/EXPRESS|FAST|एक्सप्रेस/i.test(t)) out.fields.service = 'EXPRESS';
-    else if (/CARGO|HEAVY|कार्गो/i.test(t)) out.fields.service = 'CARGO';
-    else if (/ECONOMY|इकोनॉमी/i.test(t)) out.fields.service = 'INTL ECONOMY';
-    else if (/NORMAL|STANDARD|नॉर्मल/i.test(t)) out.fields.service = 'NORMAL';
+    if (/PREMIUM|PRIORITY|à¤ªà¥à¤°à¥€à¤®à¤¿à¤¯à¤®/i.test(t)) out.fields.service = 'PREMIUM';
+    else if (/EXPRESS|FAST|à¤à¤•à¥à¤¸à¤ªà¥à¤°à¥‡à¤¸/i.test(t)) out.fields.service = 'EXPRESS';
+    else if (/CARGO|HEAVY|à¤•à¤¾à¤°à¥à¤—à¥‹/i.test(t)) out.fields.service = 'CARGO';
+    else if (/ECONOMY|à¤‡à¤•à¥‹à¤¨à¥‰à¤®à¥€/i.test(t)) out.fields.service = 'INTL ECONOMY';
+    else if (/NORMAL|STANDARD|à¤¨à¥‰à¤°à¥à¤®à¤²/i.test(t)) out.fields.service = 'NORMAL';
 
     // Country
-    if (/DUBAI|UAE|ABU DHABI|SHARJAH|दुबई/i.test(t)) out.fields.country = 'UAE (AE)';
-    else if (/USA?|AMERICA|अमेरिका/i.test(t)) out.fields.country = 'USA (US)';
+    if (/DUBAI|UAE|ABU DHABI|SHARJAH|à¤¦à¥à¤¬à¤ˆ/i.test(t)) out.fields.country = 'UAE (AE)';
+    else if (/USA?|AMERICA|à¤…à¤®à¥‡à¤°à¤¿à¤•à¤¾/i.test(t)) out.fields.country = 'USA (US)';
     else if (/UK|LONDON|BRITAIN/i.test(t)) out.fields.country = 'UNITED KINGDOM (GB)';
-    else if (/CANADA|कनाडा/i.test(t)) out.fields.country = 'CANADA (CA)';
-    else if (/AUSTRALIA|ऑस्ट्रेलिया/i.test(t)) out.fields.country = 'AUSTRALIA (AU)';
+    else if (/CANADA|à¤•à¤¨à¤¾à¤¡à¤¾/i.test(t)) out.fields.country = 'CANADA (CA)';
+    else if (/AUSTRALIA|à¤‘à¤¸à¥à¤Ÿà¥à¤°à¥‡à¤²à¤¿à¤¯à¤¾/i.test(t)) out.fields.country = 'AUSTRALIA (AU)';
     else if (out.intent === 'BOOKING') out.fields.country = 'INDIA (IN)';
 
     // Payment mode & amount
     if (out.intent === 'PAYMENT') {
-      if (/UPI|GPAY|PHONEPE|PAYTM|यूपीआई/i.test(t)) out.fields.payMode = 'UPI';
-      else if (/CASH|NAKAD|कैश/i.test(t)) out.fields.payMode = 'CASH';
-      else if (/CHEQUE|CHECK|चेक/i.test(t)) out.fields.payMode = 'CHEQUE';
+      if (/UPI|GPAY|PHONEPE|PAYTM|à¤¯à¥‚à¤ªà¥€à¤†à¤ˆ/i.test(t)) out.fields.payMode = 'UPI';
+      else if (/CASH|NAKAD|à¤•à¥ˆà¤¶/i.test(t)) out.fields.payMode = 'CASH';
+      else if (/CHEQUE|CHECK|à¤šà¥‡à¤•/i.test(t)) out.fields.payMode = 'CHEQUE';
       else out.fields.payMode = 'TRANSFER';
-      var pAmt = t.match(/(?:rs\.?|₹|inr)?\s*(\d{2,7})\s*(?:rs\.?|₹|rupaye|rupees|रुपये)?/i);
+      var pAmt = t.match(/(?:rs\.?|â‚¹|inr)?\s*(\d{2,7})\s*(?:rs\.?|â‚¹|rupaye|rupees|à¤°à¥à¤ªà¤¯à¥‡)?/i);
       if (pAmt && (!mobMatch || pAmt[1] !== mobMatch[1])) out.fields.amount = Number(pAmt[1]);
-    } else if (out.intent === 'BOOKING' && amtMatch && /(?:rs\.?|₹|rupaye|rupees|रुपये)/i.test(amtMatch[0])) {
+    } else if (out.intent === 'BOOKING' && amtMatch && /(?:rs\.?|â‚¹|rupaye|rupees|à¤°à¥à¤ªà¤¯à¥‡)/i.test(amtMatch[0])) {
       out.fields.amount = Number(amtMatch[1]);
     }
 
@@ -30040,7 +30079,7 @@ ${closing}
       return;
     }
 
-    // Default: BOOKING or ADDRESS (never auto-saves — user reviews & clicks Save!)
+    // Default: BOOKING or ADDRESS (never auto-saves â€” user reviews & clicks Save!)
     if (!isCust && typeof window.openAdminNewBookingModal === 'function') {
       window.openAdminNewBookingModal();
       setTimeout(function() {
@@ -30078,9 +30117,9 @@ ${closing}
     }).join('');
     boxEl.innerHTML =
       '<div class="ep-ai-preview">' +
-        '<div style="font-weight:800;margin-bottom:4px;">Detected: ' + esc(p.intent) + ' <span style="font-size:9px;background:#0B1B35;color:#FFC800;padding:1px 6px;border-radius:999px;">' + (p.source === 'GEMINI' ? '✨ Gemini AI' : '⚡ Instant Local') + '</span></div>' +
+        '<div style="font-weight:800;margin-bottom:4px;">Detected: ' + esc(p.intent) + ' <span style="font-size:9px;background:#0B1B35;color:#FFC800;padding:1px 6px;border-radius:999px;">' + (p.source === 'GEMINI' ? 'âœ¨ Gemini AI' : 'âš¡ Instant Local') + '</span></div>' +
         (rows || '<div>Details refine karein ya directly form me fill karein.</div>') +
-        '<button type="button" id="epAiApplyBtn" class="ep-ai-apply-btn">Open & Pre-fill Form →</button>' +
+        '<button type="button" id="epAiApplyBtn" class="ep-ai-apply-btn">Open & Pre-fill Form â†’</button>' +
       '</div>';
     boxEl.querySelector('#epAiApplyBtn').addEventListener('click', function() {
       document.getElementById('epAiSheet').classList.remove('open');
@@ -30094,27 +30133,27 @@ ${closing}
     fab.id = 'epAiFab';
     fab.type = 'button';
     fab.title = 'eParcel Voice & Smart Assistant (Pre-fill Only)';
-    fab.innerHTML = '🎙️';
+    fab.innerHTML = 'ðŸŽ™ï¸';
     document.body.appendChild(fab);
 
     var sheet = document.createElement('div');
     sheet.id = 'epAiSheet';
     sheet.innerHTML =
       '<div class="ep-ai-hdr">' +
-        '<span>🎙️ eParcel Smart Assistant</span>' +
-        '<button type="button" id="epAiCloseBtn" style="background:none;border:none;color:#FFC800;font-weight:800;cursor:pointer;font-size:15px;">✕</button>' +
+        '<span>ðŸŽ™ï¸ eParcel Smart Assistant</span>' +
+        '<button type="button" id="epAiCloseBtn" style="background:none;border:none;color:#FFC800;font-weight:800;cursor:pointer;font-size:15px;">âœ•</button>' +
       '</div>' +
       '<div class="ep-ai-body">' +
-        '<div style="font-size:11px;color:#475569;">Bolein ya type karein — ye sirf <strong>form pre-fill</strong> karega, <strong>Save aap hi click karenge</strong>.</div>' +
+        '<div style="font-size:11px;color:#475569;">Bolein ya type karein â€” ye sirf <strong>form pre-fill</strong> karega, <strong>Save aap hi click karenge</strong>.</div>' +
         '<div class="ep-ai-chips">' +
-          '<button type="button" class="ep-ai-chip" data-ex="Test Party se Rahul ka 2 kg booking eParcel Express">📦 Booking</button>' +
-          '<button type="button" class="ep-ai-chip" data-ex="Test Party ka 5000 payment UPI jama">💰 Payment</button>' +
-          '<button type="button" class="ep-ai-chip" data-ex="Pickup Test Party 9876543210 2 parcel">🚚 Pickup</button>' +
-          '<button type="button" class="ep-ai-chip" data-ex="New Customer Ravi Traders 9876501234">👤 Customer</button>' +
+          '<button type="button" class="ep-ai-chip" data-ex="Test Party se Rahul ka 2 kg booking eParcel Express">ðŸ“¦ Booking</button>' +
+          '<button type="button" class="ep-ai-chip" data-ex="Test Party ka 5000 payment UPI jama">ðŸ’° Payment</button>' +
+          '<button type="button" class="ep-ai-chip" data-ex="Pickup Test Party 9876543210 2 parcel">ðŸšš Pickup</button>' +
+          '<button type="button" class="ep-ai-chip" data-ex="New Customer Ravi Traders 9876501234">ðŸ‘¤ Customer</button>' +
         '</div>' +
         '<div class="ep-ai-input-row">' +
           '<input id="epAiTextInp" type="text" placeholder="e.g. Rahul ka 2 kg booking eParcel..." />' +
-          '<button type="button" id="epAiMicBtn" class="ep-ai-mic-btn" title="Speak">🎙️</button>' +
+          '<button type="button" id="epAiMicBtn" class="ep-ai-mic-btn" title="Speak">ðŸŽ™ï¸</button>' +
         '</div>' +
         '<div id="epAiPreviewBox"></div>' +
       '</div>';
@@ -30180,7 +30219,7 @@ ${closing}
     micBtn.addEventListener('click', function() {
       var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) {
-        if (typeof toast === 'function') toast('Voice Chrome / Android me supported hai — text type kar sakte hain.');
+        if (typeof toast === 'function') toast('Voice Chrome / Android me supported hai â€” text type kar sakte hain.');
         return;
       }
       if (_listening && _rec) {
@@ -30296,22 +30335,80 @@ ${closing}
       if (sp) mob = String(sp.mobile || sp.contact || '').replace(/\D/g, '').slice(-10);
     }
     var lines = [
-      '*eParcel — Payment Received*',
-      '━━━━━━━━━━━━━━━━━━',
+      '*eParcel â€” Payment Received*',
+      'â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”',
       '*Payment ID:* #' + String(b.orderId || oid),
       '*Date:* ' + String(b.date || ''),
       '*Party:* ' + (shp || '-'),
-      '*Amount Received:* ₹' + amt.toLocaleString('en-IN'),
+      '*Amount Received:* â‚¹' + amt.toLocaleString('en-IN'),
       '*Mode:* ' + mode
     ];
     if (b.remark) lines.push('*Remark:* ' + String(b.remark));
-    lines.push('━━━━━━━━━━━━━━━━━━');
-    lines.push('Thank you for your payment! — *eParcel*');
+    lines.push('â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”');
+    lines.push('Thank you for your payment! â€” *eParcel*');
     var url = 'https://wa.me/' + (mob ? ('91' + mob) : '') + '?text=' + encodeURIComponent(lines.join('\n'));
     window.open(url, '_blank', 'noopener');
   };
 })();
 </script>
 
+<script id="epIndiaFirstCountryFix">
+(function() {
+  var SEL_IDS = 'select[data-inline-country="1"], #abCountry, #cbCountry, #adminAddrCountry, #iiCountry, #adminCalcDestType, #custCalcDestType, #calcDestType';
+  function pinIndiaTop(sel) {
+    if (!sel || !sel.options || sel.options.length < 2) return;
+    var indiaIdx = -1;
+    for (var i = 0; i < sel.options.length; i++) {
+      var v = String(sel.options[i].value || '').trim().toUpperCase();
+      var t = String(sel.options[i].textContent || '').trim().toUpperCase();
+      if (v === 'IN' || t === 'INDIA' || t.indexOf('INDIA (IN)') >= 0 || t.indexOf('INDIA') === 0) {
+        indiaIdx = i; break;
+      }
+    }
+    if (indiaIdx > 0) {
+      var curVal = sel.value;
+      var opt = sel.options[indiaIdx];
+      sel.insertBefore(opt, sel.options[0]);
+      // Keep selection if user explicitly chose something other than Afghanistan default
+      var curUp = String(curVal || '').toUpperCase();
+      if (!curVal || curUp === 'AF' || curUp.indexOf('AFGHAN') >= 0) {
+        sel.selectedIndex = 0;
+      } else {
+        sel.value = curVal;
+      }
+    }
+  }
+  function pinAllCountries() {
+    document.querySelectorAll(SEL_IDS).forEach(pinIndiaTop);
+  }
+  document.addEventListener('DOMContentLoaded', function() {
+    pinAllCountries();
+    setTimeout(pinAllCountries, 350);
+    setTimeout(pinAllCountries, 1200);
+  });
+  // Also run right before booking modals or country dropdowns open
+  document.addEventListener('focusin', function(e) {
+    var t = e.target;
+    if (t && t.matches && t.matches(SEL_IDS)) pinIndiaTop(t);
+  }, true);
+  // Guarantee Enter on empty/IN/INDIA search inside country wrapper selects IN (India), NEVER Afghanistan
+  document.addEventListener('keydown', function(e) {
+    if (e.key !== 'Enter') return;
+    var inp = e.target;
+    if (!inp || inp.tagName !== 'INPUT') return;
+    var q = String(inp.value || '').trim().toUpperCase();
+    var wrap = inp.closest && inp.closest('div');
+    var sel = wrap ? wrap.querySelector(SEL_IDS) : null;
+    if (sel && (q === '' || q === 'IN' || q === 'INDIA')) {
+      pinIndiaTop(sel);
+      if (sel.options[0] && String(sel.options[0].value || '').toUpperCase() === 'IN') {
+        sel.value = sel.options[0].value;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+  }, true);
+  window.__epPinIndiaTopAll = pinAllCountries;
+})();
+</script>
 </body>
 </html>
